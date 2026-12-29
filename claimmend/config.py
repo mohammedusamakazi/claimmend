@@ -115,6 +115,7 @@ class ClinicProfile(BaseModel):
     autonomy: dict[str, int] = Field(default_factory=dict)  # action type -> level 0..2
     minutes_saved: dict[str, float] = Field(default_factory=dict)
     templates: dict[str, TemplateSpec] = Field(default_factory=dict)
+    note_headings: dict[str, list[str]] = Field(default_factory=dict)  # element -> headings; empty = defaults
 
     def overlay(self, payer_license: str) -> InsurerOverlay:
         return self.insurers.get(payer_license, self.default_overlay)

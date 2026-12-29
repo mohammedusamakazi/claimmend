@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from claimmend.adapters.folder import FolderAdapter
-from claimmend.ai import ModelRequest, ModelResult, ModelRouter
+from claimmend.ai import ModelError, ModelRequest, ModelResult, ModelRouter
 from claimmend.codes import load_codes
 from claimmend.config import ROOT, Settings, load_profile
 from claimmend.fhir.build import claim_bundle
@@ -34,8 +34,12 @@ class FakeProvider:
         self.answers = list(answers or [])
         self.prompts: list[str] = []
 
+    fail = False
+
     def generate_json(self, request: ModelRequest, model: str) -> ModelResult:
         self.prompts.append(request.prompt)
+        if self.fail:
+            raise ModelError("model is down")
         return ModelResult(data=self.answers.pop(0) if self.answers else {}, model=model)
 
 

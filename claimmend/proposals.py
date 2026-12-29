@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select
 
@@ -56,8 +57,12 @@ def quotes_of(action: Action) -> list[str]:
 def is_grounded(action: Action, note_text: str | None) -> bool:
     """Every quote must appear word for word (whitespace and case aside) in the note."""
     quotes = quotes_of(action)
-    if isinstance(action, ApplyClaimFix) and isinstance(action.fix, SetVitalSign) and not quotes:
-        return False  # a vital sign is copied from the note, so it must cite the note
+    if isinstance(action, ApplyClaimFix) and isinstance(action.fix, SetVitalSign):
+        # A vital sign is copied from the note: it must cite the note, and the number must be in the quote.
+        value = action.fix.value.normalize()
+        numbers = {Decimal(n).normalize() for q in quotes for n in re.findall(r"\d+(?:\.\d+)?", q)}
+        if not quotes or value not in numbers:
+            return False
     if not quotes:
         return True
     source = normalise(note_text or "")
