@@ -4,7 +4,7 @@ export
 
 COMPOSE = docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml
 DEMO    = docker compose --env-file versions.env --env-file deploy/compose/demo.env -f deploy/compose/compose.yaml --profile demo
-PY_DIRS = claimmend synth simulator evals tests
+PY_DIRS = claimmend synth simulator evals tests scripts migrations
 
 .PHONY: help install demo demo-month up down logs lint typecheck test test-db fhir-tools \
         fhir-validate synth evals evals-rules web-test e2e helm-lint tf-validate diagrams
@@ -40,7 +40,7 @@ test-db:         ## Database tests (needs CLAIMMEND_DATABASE_URL and `alembic up
 fhir-tools:      ## Download the pinned NPHIES package and HL7 validator (checksums verified)
 	./scripts/fhir-tools.sh
 fhir-validate:   ## Validate generated bundles against nphies-fs with the HL7 validator
-	python -m synth.export --out data/fhir --count 60 --fhir-only && ./scripts/fhir-validate.sh data/fhir
+	python -m synth.fhir_fixtures --out data/fhir && ./scripts/fhir-validate.sh data/fhir/claims data/fhir/responses data/fhir/drafts
 
 synth:           ## Generate the synthetic clinics, claims and notes used by evals and the demo
 	python -m synth.export --out data/synth --count 300

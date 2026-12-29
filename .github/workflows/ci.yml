@@ -1,4 +1,5 @@
-# Lint, type-check and test the Python code on every push and pull request.
+# Lint, type-check and test the Python code; run the database tests and migrations against
+# PostgreSQL. Runs on every push and pull request.
 name: ci
 
 on:
@@ -17,6 +18,16 @@ jobs:
   python:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.12-trixie
+        env: {POSTGRES_USER: claimmend, POSTGRES_PASSWORD: claimmend, POSTGRES_DB: claimmend}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U claimmend" --health-interval 5s --health-retries 20
+    env:
+      CLAIMMEND_DATABASE_URL: postgresql+psycopg://claimmend:claimmend@localhost:5432/claimmend
+      CLAIMMEND_SESSION_SECRET: ci-session-secret-0123456789
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -31,4 +42,9 @@ jobs:
       - name: Type-check
         run: make typecheck
       - name: Unit tests
-        run: make test
+        run: pytest -m "not db and not fhir" --cov=claimmend --cov-report=term-missing --junitxml=pytest.xml
+      - name: Database migrations and tests
+        run: |
+          alembic upgrade head
+          pytest -m db
+          alembic downgrade base && alembic upgrade head
