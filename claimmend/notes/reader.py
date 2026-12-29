@@ -287,7 +287,8 @@ def review_note(svc: Services, case: ClaimCase, claim: Claim, hits: list[Hit]) -
     # Ask only about what was checked and is really absent. With no model, free-text notes are not
     # read at all, so staff decide whether to ask (the finding stays open in their queue).
     missing = [e for e in reading.missing(list(needed)) if e not in reading.unsure]
-    if missing and case.state in {CaseState.CHECKED.value, CaseState.WAITING_STAFF.value}:
+    askable = {CaseState.CHECKED, CaseState.WAITING_STAFF, CaseState.TRIAGED, CaseState.FIX_DRAFTED}
+    if missing and CaseState(case.state) in askable:
         propose(
             svc,
             SendDoctorQuery(case_id=case.id, doctor_license=case.doctor_license, elements=sorted(missing)),

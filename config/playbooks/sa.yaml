@@ -1,0 +1,42 @@
+# What to do when an insurer rejects a line, per official NPHIES rejection reason.
+# Routes:
+#   claim   - the claim itself was wrong; re-run the rules and propose their fixes
+#   note    - documentation was missing; read the note again, ask the doctor if it is not there
+#   auth    - prior-authorization problem; staff reference, amend or request the authorization
+#   staff   - registration or coding data to check in the HIS; handed to a person with the reason
+#   appeal  - the claim was right; draft an appeal that quotes the note (staff edit and send)
+#   write_off - nothing to fix (contract or eligibility); propose a write-off for approval
+# Reasons not listed here are handed to a person.
+version: 1
+country: SA
+reasons:
+  SE-1-1: {route: note, label: Vital signs missing}
+  SE-1-2: {route: note, label: History of present illness missing}
+  SE-1-3: {route: note, label: Chief complaint missing}
+  SE-1-4: {route: note, label: Physical examination missing}
+  SE-1-5: {route: note, label: Past medical history missing}
+  SE-1-6: {route: claim, label: Investigation result missing}
+  SE-1-7: {route: claim, label: Diagnosis type missing}
+  SE-1-8: {route: note, label: Treatment plan missing}
+  SE-1-9: {route: claim, label: Quantity missing or wrong}
+  SE-1-10: {route: staff, label: Patient occupation missing, ask: reception}
+  AD-2-1: {route: staff, label: Date of birth after service, ask: reception}
+  AD-2-2: {route: staff, label: Date of death before service, ask: reception}
+  AD-2-3: {route: staff, label: Service before coverage start, ask: reception}
+  AD-2-4: {route: claim, label: Duplicate service}
+  AD-2-5: {route: write_off, label: Submission time limit expired}
+  AD-2-6: {route: auth, label: Service outside authorization dates}
+  AD-3-5: {route: staff, label: Diagnosis does not fit age, ask: coder}
+  AD-3-6: {route: staff, label: Diagnosis does not fit gender, ask: coder}
+  AD-3-7: {route: staff, label: Service does not fit age, ask: coder}
+  AD-3-8: {route: staff, label: Service does not fit gender, ask: coder}
+  BE-1-4: {route: auth, label: Prior authorization required}
+  BE-1-5: {route: auth, label: Claim differs from the authorization}
+  BE-1-6: {route: claim, label: Calculation discrepancy}
+  CV-1-9: {route: claim, label: Consultation within the follow-up period}
+  CV-3-2: {route: appeal, label: Service too frequent, argue: the clinical need for the repeat}
+  MN-1-1: {route: appeal, label: Not clinically justified, argue: the clinical findings that justify the service}
+  CV-1-3: {route: write_off, label: Diagnosis not covered}
+  CV-1-4: {route: write_off, label: Service not covered}
+  CV-1-8: {route: write_off, label: Annual limit reached}
+  CV-2-1: {route: write_off, label: Patient not a covered member}

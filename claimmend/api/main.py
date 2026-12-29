@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from claimmend import approvals, audit, runtime
+from claimmend import approvals, audit, runtime, triage
 from claimmend.api.deps import authenticate, current_user, get_db, get_services, passwords, require
 from claimmend.config import get_settings
 from claimmend.db import session_scope
@@ -28,7 +28,7 @@ from claimmend.domain.cases import WORK_STATES, CaseEvent, CaseState
 from claimmend.executor import apply_event
 from claimmend.fhir.parse import BundleError, parse_claim
 from claimmend.intake import IntakeError, check_case, poll_his
-from claimmend.models import AuditEntry, ClaimCase, Draft, Message, Proposal, User
+from claimmend.models import AuditEntry, ClaimCase, Draft, LearnedRule, Message, Proposal, User
 from claimmend.services import Services
 
 settings = get_settings()
@@ -290,6 +290,8 @@ def mark_sent(
     case = _case_or_404(svc.session, case_id)
     if not apply_event(svc, case, CaseEvent.SENT_BY_STAFF, f"user:{user.username}"):
         raise HTTPException(409, f"case is {case.state}; only ready cases can be marked sent")
+    if case.sent_at is not None:
+        case.resubmissions += 1
     case.sent_at = svc.now
     return _summary(case)
 
@@ -379,6 +381,41 @@ def poll(user: User = Depends(billing), svc: Services = Depends(get_services)) -
         return poll_his(svc)
     except IntakeError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+# ---------------------------------------------------------------- learned insurer rules
+
+
+@app.get("/api/learned")
+def learned(_: User = Depends(current_user), session: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = session.execute(select(LearnedRule).order_by(LearnedRule.id)).scalars()
+    return [
+        {
+            "id": r.id,
+            "payer": r.payer_license,
+            "rule": r.rule_id,
+            "params": r.definition.get("params", {}),
+            "why": r.definition.get("why", ""),
+            "cases": r.evidence_cases,
+            "status": r.status,
+            "version": r.version,
+        }
+        for r in rows
+    ]
+
+
+@app.post("/api/learned/{rule_id}/decide")
+def decide_learned(
+    rule_id: int, body: Decision, owner: User = Depends(owner_only), svc: Services = Depends(get_services)
+) -> dict[str, str]:
+    rule = svc.session.get(LearnedRule, rule_id)
+    if rule is None:
+        raise HTTPException(404, "learned rule not found")
+    try:
+        triage.decide_learned(svc, rule, body.approve, f"user:{owner.username}", owner.id)
+    except triage.TriageError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"status": rule.status}
 
 
 # ---------------------------------------------------------------- owner settings and audit

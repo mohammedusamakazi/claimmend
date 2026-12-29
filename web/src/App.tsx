@@ -3,6 +3,7 @@ import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { api, type Me } from "./api";
 import Approvals from "./pages/Approvals";
 import CaseDetail from "./pages/CaseDetail";
+import Learned from "./pages/Learned";
 import Login from "./pages/Login";
 import Queue from "./pages/Queue";
 import Settings from "./pages/Settings";
@@ -22,6 +23,7 @@ export default function App() {
         <nav>
           <NavLink to="/queue">Claims</NavLink>
           <NavLink to="/approvals">Approvals</NavLink>
+          <NavLink to="/learned">Learned rules</NavLink>
           <NavLink to="/skipped">Skipped payers</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </nav>
@@ -36,6 +38,7 @@ export default function App() {
           <Route path="/queue" element={<Queue />} />
           <Route path="/cases/:id" element={<CaseDetail me={me} />} />
           <Route path="/approvals" element={<Approvals me={me} />} />
+          <Route path="/learned" element={<Learned me={me} />} />
           <Route path="/skipped" element={<Skipped />} />
           <Route path="/settings" element={<Settings me={me} />} />
         </Routes>

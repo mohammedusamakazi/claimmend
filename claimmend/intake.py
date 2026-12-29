@@ -34,6 +34,15 @@ from claimmend.services import Services
 
 RIYADH = timedelta(hours=3)
 # Cases a new HIS version of the claim may still replace. After it is ready or sent, it may not.
+# States in which the draft may be checked again (after a rejection too).
+CHECKABLE = {
+    CaseState.RECEIVED,
+    CaseState.CHECKED,
+    CaseState.WAITING_STAFF,
+    CaseState.WAITING_DOCTOR,
+    CaseState.TRIAGED,
+    CaseState.FIX_DRAFTED,
+}
 _REPLACEABLE = {CaseState.RECEIVED, CaseState.CHECKED, CaseState.WAITING_DOCTOR, CaseState.WAITING_STAFF}
 
 
@@ -59,6 +68,13 @@ def ingest(svc: Services, item: Inbound) -> ClaimCase | None:
         return ingest_claim(svc, item.bundle or {}, source=item.key)
     if item.kind == "note":
         return ingest_note(svc, item.encounter or "", item.text or "")
+    if item.kind == "response":
+        from claimmend.triage import TriageError, ingest_response
+
+        try:
+            return ingest_response(svc, item.bundle or {})
+        except TriageError as exc:
+            raise IntakeError(str(exc)) from exc
     if item.kind == "prior_auth":
         ingest_auth(svc, PriorAuthorization.model_validate(item.bundle or {}))
         return None
@@ -332,13 +348,7 @@ def _sync_findings(svc: Services, case: ClaimCase, hits: list[Hit]) -> dict[tupl
 
 def check_case(svc: Services, case: ClaimCase) -> list[Finding]:
     """Run every rule on the current draft, update findings, propose fixes, move the case on."""
-    if CaseState(case.state) not in {
-        CaseState.RECEIVED,
-        CaseState.CHECKED,
-        CaseState.WAITING_STAFF,
-        CaseState.WAITING_DOCTOR,
-        CaseState.FIX_DRAFTED,
-    }:
+    if CaseState(case.state) not in CHECKABLE:
         return []
     claim = parse_claim(case.bundle)
     hits = run_checks(

@@ -38,6 +38,10 @@ export type CaseDetail = {
 };
 export type Skipped = { id: number; claim: string; payer: string; service_date: string; reason: string };
 export type Payer = { license: string; name: string; model: string; source: string; approved_by: string; approved_on: string };
+export type Learned = {
+  id: number; payer: string; rule: string; params: Record<string, unknown>; why: string;
+  cases: number[]; status: string; version: number;
+};
 export type Settings = {
   kill_switch: boolean; autonomy: Record<string, number>; payers: Payer[]; payer_list_version: number; clinic: string;
 };
@@ -82,6 +86,8 @@ export const api = {
   killSwitch: (on: boolean) => post<{ kill_switch: boolean }>("/api/settings/kill-switch", { on }),
   setAutonomy: (action: string, level: number) =>
     post<{ applied: number }>("/api/settings/autonomy", { action, level }),
+  learned: () => call<Learned[]>("/api/learned"),
+  decideLearned: (id: number, approve: boolean) => post<{ status: string }>(`/api/learned/${id}/decide`, { approve }),
   verifyAudit: () =>
     call<{ ok: boolean; checked: number; first_bad_id: number | null; reason: string }>("/api/audit/verify"),
 };
