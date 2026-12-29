@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from claimmend import approvals, audit, runtime, triage
+from claimmend import approvals, audit, reports, runtime, triage
 from claimmend.api.deps import authenticate, current_user, get_db, get_services, passwords, require
 from claimmend.config import get_settings
 from claimmend.db import session_scope
@@ -381,6 +381,16 @@ def poll(user: User = Depends(billing), svc: Services = Depends(get_services)) -
         return poll_his(svc)
     except IntakeError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+# ---------------------------------------------------------------- reports
+
+
+@app.get("/api/reports/summary")
+def report(
+    days: int = 30, _: User = Depends(current_user), svc: Services = Depends(get_services)
+) -> dict[str, Any]:
+    return reports.summary(svc.session, svc.profile, svc.now, days=max(1, min(days, 365)))
 
 
 # ---------------------------------------------------------------- learned insurer rules
