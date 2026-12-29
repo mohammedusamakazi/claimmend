@@ -1,5 +1,7 @@
 """Reports for the owner: the rejection X-ray and the time ClaimMend saved.
 
+The period is by visit date: claims for visits in the last `days` days, whatever happened to them since.
+
 Everything is computed from the database: cases, insurer responses, proposals and messages. Skipped
 payers appear only as a count.
 """
@@ -20,7 +22,7 @@ from claimmend.models import ClaimCase, LearnedRule, Message, Proposal, Response
 
 def summary(session: Session, profile: ClinicProfile, now: datetime, days: int = 30) -> dict[str, Any]:
     since = now - timedelta(days=days)
-    cases = list(session.execute(select(ClaimCase).where(ClaimCase.created_at >= since)).scalars())
+    cases = list(session.execute(select(ClaimCase).where(ClaimCase.service_date >= since.date())).scalars())
     work = [c for c in cases if c.state != "skipped_payer"]
     ids = {c.id for c in work}
     responses = [
@@ -52,17 +54,11 @@ def summary(session: Session, profile: ClinicProfile, now: datetime, days: int =
             else:
                 missed += 1
 
-    proposals = [
-        p
-        for p in session.execute(select(Proposal).where(Proposal.created_at >= since)).scalars()
-        if p.case_id in ids
-    ]
+    proposals = [p for p in session.execute(select(Proposal)).scalars() if p.case_id in ids]
     executed = Counter(p.action_type for p in proposals if p.status == "executed")
     minutes = sum(profile.minutes_saved.get(kind, 0) * n for kind, n in executed.items())
     queries = [
-        m
-        for m in session.execute(select(Message).where(Message.created_at >= since)).scalars()
-        if m.direction == "out" and m.case_id in ids
+        m for m in session.execute(select(Message)).scalars() if m.direction == "out" and m.case_id in ids
     ]
     answered = sum(1 for m in queries if (c := by_case.get(m.case_id or 0)) and c.state != "waiting_doctor")
     learned = Counter(r.status for r in session.execute(select(LearnedRule)).scalars())

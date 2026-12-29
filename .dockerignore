@@ -1,6 +1,8 @@
 .git
 **/__pycache__
 **/node_modules
+.venv*
+.cache
 web/dist
 data
 evals/out
@@ -10,3 +12,4 @@ tests
 .github
 *.env
 !versions.env
+.env*

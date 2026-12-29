@@ -1,0 +1,22 @@
+flowchart TB
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef gate fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
+  classDef stop fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+
+  P["Proposal<br/>typed action + evidence + idempotency key"]:::core
+  K{"Kill switch on?"}:::gate
+  G{"Grounded?<br/>quote in note, value in quote"}:::gate
+  T{"Tier and autonomy<br/>claim changes capped at suggest"}:::gate
+  R{"Raises the claim value?"}:::gate
+  A1["One approver<br/>coder for code changes"]:::stop
+  A2["Two approvers<br/>one must be the owner"]:::stop
+  X["Executor<br/>runs once, writes audit entry"]:::core
+  N["Denied, recorded"]:::stop
+
+  P --> K -- yes --> N
+  K -- no --> G -- no --> N
+  G -- yes --> T -- "shadow" --> N
+  T -- "act within limits" --> X
+  T -- "suggest" --> R
+  R -- no --> A1 --> X
+  R -- yes --> A2 --> X

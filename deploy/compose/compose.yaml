@@ -1,0 +1,98 @@
+# The whole system on one clinic server. Run through the Makefile, which passes versions.env and
+# your .env:  docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml up -d
+# The HIS connects through the mounted folder (CLAIMMEND_HIS_MODE=folder or csv) or a FHIR endpoint.
+name: claimmend
+
+x-app-env: &app-env
+  CLAIMMEND_DATABASE_URL: postgresql+psycopg://claimmend:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/claimmend
+  CLAIMMEND_PROFILE: ${CLAIMMEND_PROFILE:-muk-family}
+  CLAIMMEND_DATA_DIR: /srv/data
+  CLAIMMEND_DEMO_MODE: ${CLAIMMEND_DEMO_MODE:-false}
+  CLAIMMEND_SESSION_SECRET: ${CLAIMMEND_SESSION_SECRET:?set in .env}
+  CLAIMMEND_OWNER_USERNAME: ${CLAIMMEND_OWNER_USERNAME:-owner}
+  CLAIMMEND_OWNER_PASSWORD: ${CLAIMMEND_OWNER_PASSWORD:-}
+  CLAIMMEND_OLLAMA_URL: http://ollama:11434
+  CLAIMMEND_TEXT_MODEL: ${CLAIMMEND_TEXT_MODEL:-qwen3:8b}
+  CLAIMMEND_HIS_MODE: ${CLAIMMEND_HIS_MODE:-folder}
+  CLAIMMEND_HIS_INBOX: /srv/his/outbox
+  CLAIMMEND_HIS_STAGING: /srv/his/staging
+  CLAIMMEND_HIS_FHIR_URL: ${CLAIMMEND_HIS_FHIR_URL:-}
+  CLAIMMEND_HIS_FHIR_TOKEN: ${CLAIMMEND_HIS_FHIR_TOKEN:-}
+  CLAIMMEND_WHATSAPP_PHONE_NUMBER_ID: ${CLAIMMEND_WHATSAPP_PHONE_NUMBER_ID:-}
+  CLAIMMEND_WHATSAPP_TOKEN: ${CLAIMMEND_WHATSAPP_TOKEN:-}
+  CLAIMMEND_EMAIL_ENABLED: ${CLAIMMEND_EMAIL_ENABLED:-false}
+  CLAIMMEND_SMTP_HOST: ${CLAIMMEND_SMTP_HOST:-}
+  CLAIMMEND_SMTP_USER: ${CLAIMMEND_SMTP_USER:-}
+  CLAIMMEND_SMTP_PASSWORD: ${CLAIMMEND_SMTP_PASSWORD:-}
+  CLAIMMEND_EMAIL_FROM: ${CLAIMMEND_EMAIL_FROM:-}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    environment:
+      POSTGRES_USER: claimmend
+      POSTGRES_DB: claimmend
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claimmend -d claimmend"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ollama:
+    image: ${OLLAMA_IMAGE}
+    volumes: [models:/root/.ollama]
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    restart: unless-stopped
+    # GPU servers: uncomment to pass an NVIDIA GPU through.
+    # deploy: {resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}}
+
+  models:
+    # One-shot: pulls the configured model into the shared volume, then exits.
+    # Started only by `docker compose run --rm models` (the installer and CI do this).
+    profiles: [setup]
+    image: ${OLLAMA_IMAGE}
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${CLAIMMEND_TEXT_MODEL:-qwen3:8b}"]
+    restart: "no"
+
+  app:
+    image: ${IMAGE_PREFIX}:${IMAGE_TAG}
+    build:
+      context: ../..
+      args: {PYTHON_IMAGE: "${PYTHON_IMAGE}", NODE_IMAGE: "${NODE_IMAGE}"}
+    environment: *app-env
+    volumes:
+      - appdata:/srv/data
+      - ${CLAIMMEND_HIS_DIR:-hisdata}:/srv/his
+    ports: ["${CLAIMMEND_BIND:-127.0.0.1}:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
+  worker:
+    image: ${IMAGE_PREFIX}:${IMAGE_TAG}
+    environment: *app-env
+    volumes:
+      - appdata:/srv/data
+      - ${CLAIMMEND_HIS_DIR:-hisdata}:/srv/his
+    command: ["python", "-m", "claimmend.worker", "--interval", "${CLAIMMEND_WORKER_INTERVAL:-60}"]
+    healthcheck:
+      # Healthy while the worker has finished a pass in the last 5 minutes.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/worker-heartbeat') > 300)"]
+      interval: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      app: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  models:
+  appdata:
+  hisdata:

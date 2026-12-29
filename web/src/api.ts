@@ -94,6 +94,8 @@ export const api = {
   killSwitch: (on: boolean) => post<{ kill_switch: boolean }>("/api/settings/kill-switch", { on }),
   setAutonomy: (action: string, level: number) =>
     post<{ applied: number }>("/api/settings/autonomy", { action, level }),
+  addUser: (username: string, role: string, password: string) =>
+    post<{ username: string }>("/api/users", { username, role, password }),
   report: (days = 30) => call<Report>(`/api/reports/summary?days=${days}`),
   learned: () => call<Learned[]>("/api/learned"),
   decideLearned: (id: number, approve: boolean) => post<{ status: string }>(`/api/learned/${id}/decide`, { approve }),

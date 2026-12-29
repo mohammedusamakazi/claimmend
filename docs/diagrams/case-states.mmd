@@ -1,0 +1,22 @@
+stateDiagram-v2
+  [*] --> received
+  received --> skipped_payer: payer not on the allow-list
+  received --> checked: rules + note reading
+  checked --> waiting_doctor: documentation query sent
+  waiting_doctor --> checked: note updated
+  checked --> waiting_staff: needs a person
+  waiting_staff --> ready: fixes approved
+  waiting_staff --> checked: claim re-exported or note updated
+  waiting_staff --> waiting_doctor: documentation query sent
+  checked --> ready: nothing left to fix
+  ready --> sent: staff sent from the HIS
+  sent --> approved
+  sent --> rejected: rejected or partial
+  rejected --> triaged
+  triaged --> fix_drafted: fixable or appeal
+  triaged --> closed: written off, with reason
+  fix_drafted --> closed: closed by staff
+  fix_drafted --> ready: fix approved, check passes
+  approved --> closed
+  skipped_payer --> [*]
+  closed --> [*]

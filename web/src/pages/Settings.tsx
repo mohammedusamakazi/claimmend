@@ -3,6 +3,37 @@ import { api, type Me, type Settings as Data } from "../api";
 
 const LEVELS = ["Shadow (record only)", "Suggest (a person approves)", "Act (within limits)"];
 
+function AddUser() {
+  const [form, setForm] = useState({ username: "", role: "billing", password: "" });
+  const [note, setNote] = useState("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api.addUser(form.username, form.role, form.password);
+      setNote(`Added ${form.username} (${form.role}).`);
+      setForm({ username: "", role: "billing", password: "" });
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not add the user");
+    }
+  }
+  return (
+    <section>
+      <h2>Users</h2>
+      <form className="row" onSubmit={submit}>
+        <label>Username<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
+        <label>Role
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            {["operator", "billing", "coder", "owner"].map((r) => <option key={r}>{r}</option>)}
+          </select>
+        </label>
+        <label>Password (12+ characters)<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        <button type="submit">Add user</button>
+      </form>
+      {note && <p className="small">{note}</p>}
+    </section>
+  );
+}
+
 export default function Settings({ me }: { me: Me }) {
   const [data, setData] = useState<Data | null>(null);
   const [audit, setAudit] = useState("");
@@ -64,6 +95,9 @@ export default function Settings({ me }: { me: Me }) {
         </table>
       </section>
 
+      {owner && (
+        <AddUser />
+      )}
       {owner && (
         <section>
           <h2>Audit log</h2>
