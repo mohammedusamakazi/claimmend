@@ -143,7 +143,11 @@ def _run(svc: Services, proposal: Proposal, action: a.Action) -> dict[str, Any]:
         case a.SendDoctorQuery():
             return _send_query(svc, case, action, proposal.idempotency_key)
         case a.ApplyClaimFix():
-            return _apply_fix(svc, case, proposal, action)
+            result = _apply_fix(svc, case, proposal, action)
+            from claimmend.intake import check_case  # the fixed draft is checked again at once
+
+            check_case(svc, case)
+            return result
         case a.AttachExistingDocument():
             case.bundle, _ = apply_fix(case.bundle, AddAttachment(title=action.title))
             return {

@@ -24,6 +24,7 @@ from claimmend.claims import (
     VisitNote,
 )
 from claimmend.codes import CodeList, load_codes
+from claimmend.config import load_profile
 from claimmend.fhir import systems as s
 from synth.scenarios import NOTE_LABELS, SCENARIOS, VITAL_RANGES, Scenario
 from synth.world import Clinic, build_clinics, insurer_by_license
@@ -38,6 +39,11 @@ NARRATIVE = (
     "treatment-plan",
 )
 MAX_TEXT = {"en": 250, "ar": 125}  # profile rule BV-00316
+
+
+def _contract_preauth(clinic_key: str, payer_license: str) -> list[str]:
+    """Codes an insurer's contract with this clinic adds to the prior-authorization list."""
+    return load_profile(f"muk-{clinic_key}").overlay(payer_license).preauth_services
 
 
 @dataclass
@@ -189,7 +195,7 @@ def make_visit(
                 invoice=f"INV-{clinic.key.upper()}-{number}",
             )
         )
-        if svc.preauth:
+        if svc.preauth or svc.code in _contract_preauth(clinic.key, coverage.payer_license):
             auth = auth or PriorAuthorization(
                 ref=f"PA-{number}",
                 patient_id=patient.id,

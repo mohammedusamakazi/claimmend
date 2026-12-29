@@ -42,6 +42,8 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Download and verify the pinned NPHIES package and HL7 validator
         run: make fhir-tools
+      - name: Rule packs use only official rejection reason codes
+        run: python -m claimmend.rules.validate --guide .cache/nphies-fs-1.0.0/package
       - name: Tests that read the official examples
         run: pytest -m fhir
       - name: Generate claims, responses and fixed drafts

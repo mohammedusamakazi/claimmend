@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "http://claimmend.example/rule-pack.schema.json",
+  "title": "ClaimMend rule pack",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "country", "guide", "rules"],
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+    "version": {"type": "integer", "minimum": 1},
+    "country": {"type": "string", "pattern": "^[A-Z]{2}$"},
+    "guide": {"type": "string", "minLength": 3},
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "maps_to", "title", "check", "source"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Z]{2,4}-[A-Z0-9-]+$"},
+          "maps_to": {"type": "string", "pattern": "^[A-Z]{2}-[0-9]+-[0-9]+$"},
+          "title": {"type": "string", "minLength": 5},
+          "applies_to": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "claim_type": {"type": "string"},
+              "subtypes": {"type": "array", "items": {"type": "string"}},
+              "uses": {"type": "array", "items": {"enum": ["claim", "preauthorization"]}}
+            }
+          },
+          "check": {"type": "string", "pattern": "^[a-z_]+$"},
+          "params": {"type": "object"},
+          "overlay_params": {"type": "object", "additionalProperties": {"type": "string"}},
+          "severity": {"enum": ["block", "warn", "info"]},
+          "fix_hint": {"type": "string"},
+          "source": {"type": "string", "minLength": 3},
+          "version": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  }
+}
