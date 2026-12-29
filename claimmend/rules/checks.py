@@ -50,9 +50,14 @@ def _past(ctx: RuleContext) -> list[PastService]:
     ]
 
 
-def _needs_preauth(ctx: RuleContext, item: Item) -> bool:
+def _needs_preauth(ctx: RuleContext, item: Item, extra: list[str] | None = None) -> bool:
+    """From the code list, the insurer contract, or a learned rule the owner approved."""
     service = ctx.codes.service(item.code)
-    return bool(service and service.preauth) or item.code in ctx.overlay.preauth_services
+    return (
+        bool(service and service.preauth)
+        or item.code in ctx.overlay.preauth_services
+        or item.code in (extra or [])
+    )
 
 
 # ---------------------------------------------------------------- documentation (SE-1-x)
@@ -280,7 +285,7 @@ def preauth_present(ctx: RuleContext, params: Params) -> list[Hit]:
     claim = ctx.claim
     hits = []
     for item in claim.items:
-        if not _needs_preauth(ctx, item):
+        if not _needs_preauth(ctx, item, params.get("extra_codes")):
             continue
         referenced = [a for a in ctx.auths if a.ref in claim.preauth_refs and item.code in a.services]
         if referenced or (claim.preauth_refs and not ctx.auths):
@@ -314,7 +319,7 @@ def preauth_matches(ctx: RuleContext, params: Params) -> list[Hit]:
     auths = [a for a in ctx.auths if a.ref in claim.preauth_refs]
     hits = []
     for item in claim.items:
-        if not _needs_preauth(ctx, item) or not auths:
+        if not _needs_preauth(ctx, item, params.get("extra_codes")) or not auths:
             continue
         approved = sum((a.services.get(item.code, Decimal("0")) for a in auths), Decimal("0"))
         if approved == 0:
@@ -403,7 +408,8 @@ def frequency_limit(ctx: RuleContext, params: Params) -> list[Hit]:
     past = _past(ctx)
     hits = []
     for item in ctx.claim.items:
-        limit = ctx.overlay.max_per_days.get(item.code)
+        learned = params.get("limits", {}).get(item.code)
+        limit = tuple(learned) if learned else ctx.overlay.max_per_days.get(item.code)
         if limit is None and (service := ctx.codes.service(item.code)) is not None:
             limit = service.max_per_days
         if limit is None:

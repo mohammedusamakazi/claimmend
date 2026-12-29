@@ -65,6 +65,21 @@ export default function CaseDetail({ me }: { me: Me }) {
           {pending.map((p) => (
             <ProposalCard key={p.id} proposal={p} me={me} onDecide={async (ok) => { await api.decide(p.id, ok); load(); }} />
           ))}
+          {(data.drafts ?? []).length > 0 && (
+            <>
+              <h2>Drafts to send yourself</h2>
+              <p className="small muted">ClaimMend never sends these. Edit, then send from the HIS or the insurer portal.</p>
+              {data.drafts!.map((d) => (
+                <div className="card" key={d.id}>
+                  <div className="row"><strong className="grow">{d.kind.replace("_", " ")}</strong>
+                    {d.reason_codes.map((r) => <span key={r} className="reason">{r}</span>)}
+                    <button className="secondary" onClick={() => navigator.clipboard.writeText(d.text)}>Copy</button>
+                  </div>
+                  <div className="note">{d.text}</div>
+                </div>
+              ))}
+            </>
+          )}
           {done.length > 0 && (
             <details>
               <summary className="small muted">{done.length} earlier proposal(s)</summary>
