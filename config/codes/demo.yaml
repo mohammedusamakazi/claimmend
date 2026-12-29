@@ -1,0 +1,47 @@
+# Demo code list for the synthetic clinics. NOT a licensed list.
+#
+# - Diagnosis codes are ICD-10-AM codes used only as labels for synthetic data; the age and gender
+#   limits below are simplified demo edits, not the official ICD-10-AM edit tables.
+# - Service codes are either the sample codes shipped in the CC0 nphies-fs 1.0.0 package
+#   (83600-00-10) or made-up codes starting with DEMO-. Prices are invented.
+# A real clinic loads its own licensed lists in this same format (see docs/onboarding.md).
+name: demo
+version: 1
+
+diagnoses:
+  - {code: J06.9, display: Acute upper respiratory infection, unspecified}
+  - {code: I10, display: Essential (primary) hypertension, min_age: 18}
+  - {code: E11.9, display: Type 2 diabetes mellitus without complication, min_age: 10}
+  - {code: K21.9, display: Gastro-oesophageal reflux disease without oesophagitis}
+  - {code: R51, display: Headache}
+  - {code: N39.0, display: Urinary tract infection, site not specified}
+  - {code: Z00.0, display: General medical examination}
+  - {code: L20.9, display: Atopic dermatitis, unspecified}
+  - {code: L70.0, display: Acne vulgaris, min_age: 9, max_age: 60}
+  - {code: L40.0, display: Psoriasis vulgaris}
+  - {code: B35.4, display: Tinea corporis}
+  - {code: L21.0, display: Seborrhoea capitis, max_age: 2}
+  - {code: N40, display: Hyperplasia of prostate, gender: male, min_age: 40}
+  - {code: N95.1, display: Menopausal and female climacteric states, gender: female, min_age: 40}
+  - {code: N94.6, display: Dysmenorrhoea, unspecified, gender: female, min_age: 10, max_age: 55}
+  - {code: R54, display: Senility, min_age: 65}
+
+services:
+  - code: 83600-00-10
+    display: Office assessment by a specialist, new or established patient
+    kind: consultation
+    price: 300
+  - {code: DEMO-CONS-GP, display: General practitioner consultation, kind: consultation, price: 150}
+  - {code: DEMO-FUP, display: Follow-up consultation, kind: followup, price: 0}
+  - {code: DEMO-LAB-HBA1C, display: Glycated haemoglobin (HbA1c), kind: lab, price: 90, max_per_days: [1, 90]}
+  - {code: DEMO-LAB-CBC, display: Complete blood count, kind: lab, price: 60}
+  - {code: DEMO-LAB-LIPID, display: Lipid profile, kind: lab, price: 110, max_per_days: [1, 180]}
+  - {code: DEMO-LAB-UA, display: Urinalysis, kind: lab, price: 40}
+  - {code: DEMO-LAB-PSA, display: Prostate specific antigen, kind: lab, price: 120, gender: male, min_age: 40}
+  - {code: DEMO-ECG, display: Electrocardiogram, 12 lead, kind: procedure, price: 150}
+  - {code: DEMO-NEB, display: Nebuliser treatment, kind: procedure, price: 80, max_quantity: 3}
+  - {code: DEMO-PAP, display: Cervical cytology (Pap smear), kind: lab, price: 160, gender: female, min_age: 21}
+  - {code: DEMO-CRYO, display: Cryotherapy of skin lesion, kind: procedure, price: 250, max_quantity: 10}
+  - {code: DEMO-BIOPSY, display: Punch biopsy of skin, kind: procedure, price: 450, preauth: true, max_quantity: 3}
+  - {code: DEMO-PHOTO, display: Phototherapy session (NB-UVB), kind: procedure, price: 200, preauth: true, max_quantity: 1}
+  - {code: DEMO-IL-INJ, display: Intralesional steroid injection, kind: procedure, price: 180, max_quantity: 5}

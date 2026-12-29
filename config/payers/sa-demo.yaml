@@ -1,0 +1,26 @@
+# Payer allow-list for the demo installation. All payers are fictional.
+# A clinic's operator replaces this file with its own reviewed list; changes need the owner role
+# and are written to the audit log. Payers not listed here are skipped before any processing.
+version: 1
+country: SA
+payers:
+  - license: DEMO-INS-A
+    name: Demo Payer A
+    model: cooperative
+    source: "Demo data: fictional insurer"
+    approved_by: owner
+    approved_on: 2026-12-29
+  - license: DEMO-INS-B
+    name: Demo Payer B
+    model: cooperative
+    source: "Demo data: fictional insurer"
+    approved_by: owner
+    approved_on: 2026-12-29
+  - license: DEMO-INS-C
+    name: Demo Payer C
+    model: takaful
+    source: "Demo data: fictional insurer"
+    approved_by: owner
+    approved_on: 2026-12-29
+# Demo Payer X (DEMO-INS-X) exists in the synthetic data on purpose and is NOT listed: the evals
+# prove that its claims are skipped (gate: processed unlisted claims = 0).

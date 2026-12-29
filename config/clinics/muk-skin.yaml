@@ -1,0 +1,35 @@
+# Clinic profile: MUK Skin Clinic (synthetic demo clinic, dermatology).
+name: muk-skin
+clinic_name: MUK Skin Clinic
+provider_license: DEMO-PR-0102
+country: SA
+rule_packs: [sa-base]
+code_list: demo
+payer_allow_list: sa-demo
+
+default_overlay: {followup_days: 14, submission_days: 30, resubmission_days: 30}
+insurers:
+  DEMO-INS-A: {followup_days: 14, submission_days: 30, resubmission_days: 30}
+  DEMO-INS-B: {followup_days: 14, submission_days: 45, resubmission_days: 45}
+  DEMO-INS-C: {followup_days: 10, submission_days: 30, resubmission_days: 21, preauth_services: [DEMO-CRYO]}
+
+queries:
+  max_per_doctor_per_day: 6
+  digest: true
+  quiet_hours: [21, 8]
+  clinic_sessions: [[10, 13], [17, 21]]
+
+autonomy:
+  send_doctor_query: 1
+  attach_existing_document: 1
+  schedule_recheck: 2
+  apply_claim_fix: 1
+  mark_ready: 1
+  write_off: 1
+
+minutes_saved:
+  send_doctor_query: 6
+  apply_claim_fix: 8
+  attach_existing_document: 3
+  draft_appeal: 20
+  draft_information_message: 10

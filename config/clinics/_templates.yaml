@@ -1,0 +1,14 @@
+# Doctor query templates shared by every clinic profile. They name the encounter and the missing
+# element only: never the patient's name, the diagnosis or anything clinical.
+doctor_query:
+  whatsapp_name: claimmend_doctor_query
+  params: [encounter, elements, deadline]
+  text:
+    en: "Visit {encounter}: please complete {elements} in the clinic system before {deadline}. The insurer will reject the claim without it."
+    ar: "الزيارة {encounter}: يرجى استكمال {elements} في نظام العيادة قبل {deadline}، وإلا سيرفض التأمين المطالبة."
+doctor_digest:
+  whatsapp_name: claimmend_doctor_digest
+  params: [count, list]
+  text:
+    en: "{count} visits need documentation before their claims can be sent: {list}. Please complete them in the clinic system."
+    ar: "{count} زيارات تحتاج إلى استكمال التوثيق قبل إرسال مطالباتها: {list}. يرجى استكمالها في نظام العيادة."
