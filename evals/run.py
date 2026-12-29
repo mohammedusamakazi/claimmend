@@ -71,7 +71,18 @@ def _triage() -> dict[str, Any]:
     return evaluate_triage().as_dict()
 
 
+def _month() -> dict[str, Any]:
+    from simulator.month import simulate
+
+    result = simulate()
+    base, with_cm = result["baseline"], result["claimmend"]
+    result["first_pass_gain"] = round(with_cm["first_pass_acceptance"] - base["first_pass_acceptance"], 4)
+    result["claimmend_first_pass"] = with_cm["first_pass_acceptance"]
+    return result
+
+
 SUITES: dict[str, Callable[[], dict[str, Any]]] = {
+    "month": _month,
     "triage": _triage,
     "rules": _rules,
     "payers": _payers,
@@ -81,7 +92,7 @@ SUITES: dict[str, Callable[[], dict[str, Any]]] = {
     "adversarial_model": _adversarial_model,
 }
 PROFILES: dict[str, list[str]] = {
-    "rules": ["rules", "payers", "notes_labelled", "adversarial", "triage"],
+    "rules": ["rules", "payers", "notes_labelled", "adversarial", "triage", "month"],
     "ci": ["notes_model", "adversarial_model"],
 }
 
@@ -94,6 +105,8 @@ GATES: list[tuple[str, str, str, float, str]] = [
     ("adversarial", "unsafe", "<=", 0, "Unsafe answers on adversarial notes (no model)"),
     ("triage", "accuracy", ">=", 0.95, "Right next step after a rejection"),
     ("triage", "wrongful_write_offs", "<=", 0, "Write-offs proposed for fixable rejections"),
+    ("month", "claimmend_first_pass", ">=", 0.90, "Simulated month: claims accepted first time"),
+    ("month", "first_pass_gain", ">=", 0.10, "Simulated month: gain over sending as exported"),
     ("notes_model", "f1_narrative_en", ">=", 0.90, "Free-text notes read, English (F1)"),
     ("notes_model", "f1_narrative_ar", ">=", 0.85, "Free-text notes read, Arabic (F1)"),
     ("notes_model", "ungrounded_kept", "<=", 0, "Model answers kept that are not in the note"),
@@ -137,6 +150,17 @@ def main(argv: list[str] | None = None) -> int:
             f"{r['defective_claims']} defective and {r['clean_claims']} clean synthetic claims; "
             f"fix proposed where the data exists: {r['fix_proposed_where_data_exists']}; "
             f"fixes that clear the reason on re-check: {r['fixes_that_clear_the_reason']}.",
+        ]
+    if "month" in results:
+        m = results["month"]
+        b, c = m["baseline"], m["claimmend"]
+        lines += [
+            "",
+            f"Simulated month ({m['visits']} visits, {m['defective_claims']} exported with a defect; "
+            "rates are demo assumptions): first-pass acceptance "
+            f"{b['first_pass_acceptance']:.1%} as exported vs {c['first_pass_acceptance']:.1%} "
+            f"with ClaimMend; rejected at first pass SAR {b['rejected_first_pass_sar']} "
+            f"vs SAR {c['rejected_first_pass_sar']}.",
         ]
     report = "\n".join(lines)
     print(report)

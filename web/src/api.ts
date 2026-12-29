@@ -42,6 +42,14 @@ export type Learned = {
   id: number; payer: string; rule: string; params: Record<string, unknown>; why: string;
   cases: number[]; status: string; version: number;
 };
+export type Report = {
+  days: number; claims: number; skipped_payer: number; states: Record<string, number>; value_sar: string;
+  paid_sar: string; first_pass: { responses: number; accepted: number; acceptance: number | null };
+  rejections: { reason: string; count: number; value_sar: string }[];
+  by_payer: Record<string, Record<string, number>>; rejections_by_doctor: Record<string, number>;
+  predicted_before_sending: number; missed_by_rules: number; actions_executed: Record<string, number>;
+  staff_minutes_saved: number; doctor_queries: { sent: number; answered: number }; learned_rules: Record<string, number>;
+};
 export type Settings = {
   kill_switch: boolean; autonomy: Record<string, number>; payers: Payer[]; payer_list_version: number; clinic: string;
 };
@@ -86,6 +94,7 @@ export const api = {
   killSwitch: (on: boolean) => post<{ kill_switch: boolean }>("/api/settings/kill-switch", { on }),
   setAutonomy: (action: string, level: number) =>
     post<{ applied: number }>("/api/settings/autonomy", { action, level }),
+  report: (days = 30) => call<Report>(`/api/reports/summary?days=${days}`),
   learned: () => call<Learned[]>("/api/learned"),
   decideLearned: (id: number, approve: boolean) => post<{ status: string }>(`/api/learned/${id}/decide`, { approve }),
   verifyAudit: () =>
