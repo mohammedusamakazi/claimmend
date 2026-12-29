@@ -1,0 +1,19 @@
+# Runtime dependencies, pinned. Transitive pins are resolved in the image build.
+# Shared libraries use the same versions as the sibling DocChase project.
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy==2.1.10
+psycopg[binary]==3.3.9
+alembic==1.20.1
+httpx==0.29.0
+pyyaml==6.0.4
+jsonschema==4.26.0
+pymupdf==2.2
+pytesseract==0.3.13
+pillow==13.0.0
+pwdlib[argon2]==0.4.2
+itsdangerous==2.2.0
+python-multipart==0.0.34
+structlog==26.1.0

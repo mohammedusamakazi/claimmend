@@ -1,0 +1,23 @@
+[project]
+name = "claimmend"
+version = "0.1.0"
+description = "Self-hosted assistant that checks clinic insurance claims before they are sent and mends rejections, with guardrails first."
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Mohammed Usama Kazi" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+markers = [
+  "db: needs PostgreSQL (CLAIMMEND_DATABASE_URL); skipped when it is not set",
+  "fhir: needs the HL7 validator and the NPHIES package (make fhir-tools)",
+]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["claimmend", "synth", "simulator", "evals"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
