@@ -1,0 +1,66 @@
+# Note-reading evals with the small CI model on the CPU runner, through Ollama exactly as a clinic
+# runs it (local model, JSON schema, no cloud). Gates are in evals/run.py. Results go to the job
+# summary and an artifact. The model-free gates run in ci.yml on every push.
+name: evals
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["claimmend/**", "evals/**", "synth/**", "config/**", ".github/workflows/evals.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CLAIMMEND_OLLAMA_URL: http://localhost:11434
+      CLAIMMEND_LOCAL_SECONDS_PER_NOTE: "300"
+      CLAIMMEND_SESSION_SECRET: ci-session-secret-0123456789
+    steps:
+      - uses: actions/checkout@v6
+      - name: Read versions
+        run: grep -E '^[A-Z_]+=' versions.env >> "$GITHUB_ENV"
+      - name: Use the CI model
+        run: echo "CLAIMMEND_TEXT_MODEL=$CI_TEXT_MODEL" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12.16"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: Restore model cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.ollama-models
+          key: ollama-${{ env.OLLAMA_IMAGE }}-${{ env.CI_TEXT_MODEL }}
+      - name: Start Ollama and pull the model
+        run: |
+          mkdir -p ~/.ollama-models
+          docker run -d --name ollama -p 11434:11434 -v ~/.ollama-models:/root/.ollama "$OLLAMA_IMAGE"
+          for i in $(seq 30); do curl -fsS localhost:11434/api/version && break; sleep 2; done
+          docker exec ollama ollama pull "$CI_TEXT_MODEL"
+          sudo chown -R "$USER" ~/.ollama-models
+      - name: Model smoke check
+        # One structured call, printed raw: a model that cannot follow the JSON format shows up here.
+        run: |
+          curl -sS localhost:11434/api/chat -d "{\"model\":\"$CI_TEXT_MODEL\",\"stream\":false,\"think\":false,\"options\":{\"temperature\":0,\"num_predict\":200},\"format\":{\"type\":\"object\",\"properties\":{\"quote\":{\"type\":\"string\"}},\"required\":[\"quote\"]},\"messages\":[{\"role\":\"user\",\"content\":\"Copy the plan exactly: Pain 2 days. Plan: paracetamol and rest.\"}]}" \
+            | tee /tmp/smoke.json | jq '{content: .message.content, eval_count, done_reason, error}'
+          jq -e '.message.content | fromjson | .quote' /tmp/smoke.json \
+            || { echo "::error::$CI_TEXT_MODEL did not return the requested JSON"; exit 1; }
+      - name: Run evals
+        run: python -m evals.run --profile ci
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: eval-results
+          path: evals/out/

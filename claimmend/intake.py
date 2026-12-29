@@ -26,6 +26,7 @@ from claimmend.domain.cases import CaseEvent, CaseState
 from claimmend.executor import apply_event
 from claimmend.fhir.parse import BundleError, parse_claim
 from claimmend.models import ClaimCase, Finding, LearnedRule, PriorAuth, Proposal
+from claimmend.notes.reader import review_note
 from claimmend.payers import check_claim
 from claimmend.proposals import propose
 from claimmend.rules.engine import Hit, RuleContext, RulePack, load_pack, run_rules
@@ -374,6 +375,7 @@ def check_case(svc: Services, case: ClaimCase) -> list[Finding]:
             rationale=f"{hit.reason_code}: {hit.message}. {hit.fix_hint}".strip(),
         )
 
+    review_note(svc, case, claim, hits)  # fixes from the note, and doctor queries for what is not there
     open_blocks = [f for f in case.findings if f.status == "open" and f.severity == "block"]
     if not open_blocks:
         _propose_ready(svc, case, version)
