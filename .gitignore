@@ -34,3 +34,6 @@ data/
 .idea/
 .vscode/
 web/*.tsbuildinfo
+
+# Playwright output
+web/screenshots/

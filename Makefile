@@ -3,7 +3,6 @@ include versions.env
 export
 
 COMPOSE = docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml
-DEMO    = docker compose --env-file versions.env --env-file deploy/compose/demo.env -f deploy/compose/compose.yaml --profile demo
 PY_DIRS = claimmend synth simulator evals tests scripts migrations
 
 .PHONY: help install demo demo-month up down logs lint typecheck test test-db fhir-tools \
@@ -18,8 +17,8 @@ install:         ## Clinic install (checks the machine, creates .env, pulls the 
 demo:            ## Full demo with the simulated HIS and insurers (small model)
 	./deploy/installer/install.sh --demo
 
-demo-month:      ## Play a simulated month with and without ClaimMend and compare
-	$(DEMO) exec -T simulator python -m simulator.month --app http://app:8000
+demo-month:      ## Play a simulated month with and without ClaimMend and compare (in the app container)
+	$(COMPOSE) exec -T app python -m simulator.month --out /tmp/month
 
 up:              ## Start the clinic stack
 	$(COMPOSE) up -d
@@ -57,7 +56,7 @@ e2e:             ## Browser tests against the running demo
 helm-lint:       ## Lint and render the Helm chart
 	helm lint deploy/helm/claimmend && helm template t deploy/helm/claimmend >/dev/null
 tf-validate:     ## Validate the Terraform module
-	cd deploy/terraform/vm && terraform init -backend=false && terraform validate
+	cd deploy/terraform/aws-vm && terraform init -backend=false && terraform validate
 
 diagrams:        ## Render docs/diagrams/*.mmd to SVG
 	for f in docs/diagrams/*.mmd; do npx -y @mermaid-js/mermaid-cli@11.17.1 -i $$f -o $${f%.mmd}.svg \

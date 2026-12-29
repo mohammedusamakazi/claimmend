@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  participant H as HIS
+  participant C as ClaimMend
+  participant D as Doctor
+  participant S as Billing staff
+  participant I as Insurer (through the HIS)
+
+  H->>C: Claim draft + visit note
+  C->>C: Payer on the allow-list? Rules, note reading, grounding
+  C->>D: "Treatment plan missing for encounter E-4471; please complete it in the HIS"
+  D->>H: Updates the note
+  H->>C: Note changed: check again
+  C->>S: Proposed fix with evidence (occupation from the patient record)
+  S->>C: Approve
+  C->>H: Corrected draft written to staging
+  S->>I: Sends from the HIS as today
+  I-->>H: Response: CV-1-9 on one line
+  H->>C: Claim response
+  C->>S: Triage: fixable, draft prepared, deadline shown
+  Note over C: Every step is a hash-chained audit entry

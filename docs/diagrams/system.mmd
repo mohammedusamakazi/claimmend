@@ -1,0 +1,37 @@
+flowchart LR
+  classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ai fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef store fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
+
+  NPH["NPHIES<br/>insurers and TPAs"]:::ext
+  HIS["Clinic HIS<br/>certified NPHIES connector"]:::ext
+  DR["Doctors<br/>in-app · e-mail · WhatsApp"]:::ext
+  STAFF["Billing · coder · owner"]:::ext
+
+  subgraph Box["Clinic server or in-country VM · Docker Compose"]
+    ADP["HIS adapter<br/>FHIR REST · folder · CSV + PDF"]:::core
+    PAY["Payer allow-list<br/>checked first"]:::core
+    RUL["Rule engine<br/>each rule → official reason code"]:::core
+    NOTE["Note reader<br/>sections first, then local model"]:::ai
+    GRD["Grounding check<br/>quote must be in the note"]:::core
+    TRI["Rejection triage<br/>playbook per reason code"]:::core
+    POL["Policy engine<br/>code, not model"]:::core
+    EXE["Executor<br/>idempotent, audited"]:::core
+    LLM["Ollama<br/>local model"]:::ai
+    DB[("PostgreSQL<br/>cases · findings · audit chain")]:::store
+    UI["Review app<br/>queues · approvals · reports"]:::core
+  end
+
+  NPH <--> HIS
+  HIS -- "drafts, notes, responses" --> ADP --> PAY --> RUL
+  RUL --> NOTE --> LLM
+  NOTE --> GRD
+  ADP -- "responses" --> TRI
+  RUL & GRD & TRI -- "typed proposals" --> POL
+  POL -- "allowed" --> EXE
+  POL -- "needs a person" --> UI
+  STAFF --> UI -- "approve" --> EXE
+  EXE -- "fixed drafts to staging" --> ADP --> HIS
+  EXE -- "documentation queries" --> DR
+  EXE --> DB

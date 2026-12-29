@@ -1,0 +1,62 @@
+# One release = one clinic. Nothing is shared between releases.
+image:
+  repository: ghcr.io/mohammedusamakazi/claimmend
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# A clinic profile in config/clinics/ (headings, payer allow-list, rule overlays).
+profile: muk-family
+demoMode: false
+
+# Secrets are never put in values. Create this Secret first (see docs/production.md):
+#   kubectl create secret generic claimmend --from-env-file=.env
+existingSecret: claimmend
+
+app:
+  replicas: 1
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+worker:
+  replicas: 1
+  intervalSeconds: 30
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+
+postgres:
+  # Set enabled: false and put CLAIMMEND_DATABASE_URL in the Secret to use a managed database.
+  enabled: true
+  image: postgres:17.12-trixie
+  storage: 10Gi
+
+ollama:
+  enabled: true
+  image: ollama/ollama:0.40.21
+  textModel: qwen3:8b
+  storage: 15Gi
+  resources:
+    requests: {cpu: "2", memory: 12Gi}
+    limits: {memory: 16Gi}
+  gpu: false
+
+data:
+  storage: 10Gi
+
+his:
+  # fhir: ClaimMend reads drafts and responses from the HIS's FHIR endpoint (put
+  # CLAIMMEND_HIS_FHIR_TOKEN in the Secret). folder or csv: the HIS exchanges files in the data
+  # volume under his/outbox and his/staging.
+  mode: fhir
+  fhirUrl: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: []
+
+networkPolicy:
+  # Postgres and Ollama accept traffic only from this release's app and worker. Limit egress with
+  # your cluster's own policy (the HIS endpoint and the message channels are site-specific).
+  enabled: true

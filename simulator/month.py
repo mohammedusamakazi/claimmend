@@ -307,30 +307,47 @@ def run_baseline(month: list[SimVisit], history: list[Claim]) -> Arm:
     return arm
 
 
-def run_claimmend(month: list[SimVisit], history: list[Claim], workdir: Path, seed: int = 7) -> Arm:
+def run_claimmend(
+    month: list[SimVisit],
+    history: list[Claim],
+    workdir: Path,
+    seed: int = 7,
+    services: dict[str, Services] | None = None,
+    until: date | None = None,
+    people_until: date | None = None,
+) -> Arm:
+    """`services` (one per clinic key) lets the demo seed play into a real installation; `until`
+    stops the month early, and after `people_until` nobody acts, so the queues are left full."""
     rng = random.Random(seed)
     codes = load_codes()
     payers: dict[str, SimulatedInsurer] = insurers(codes)
     arm, first = Arm("with ClaimMend"), set[str]()
     start = min(s_.visit.claim.service_date() for s_ in month)
-    services = {
+    own_services = services is None
+    services = services or {
         c: eval_services(f"muk-{c}", workdir / c, _at(start, 8), FindsNothing(), "stub")
         for c in ("family", "skin")
     }
+    month = [s_ for s_ in month if s_.visit.clinic in services]
+    history = [h for h in history if ("family" if "FAMILY" in h.identifier else "skin") in services]
     sims = {s_.visit.claim.identifier: s_ for s_ in month}
     for claim in history:
         payers[claim.coverage.payer_license].remember(claim)
-        svc = services["family" if "FAMILY" in claim.identifier else "skin"]
+        clinic_key = "family" if "FAMILY" in claim.identifier else "skin"
+        if clinic_key not in services:
+            continue
+        svc = services[clinic_key]
         case = ingest_claim(svc, claim_bundle(claim), source="history")
         case.state, case.paid = CaseState.CLOSED.value, claim.total
     by_day: dict[date, list[SimVisit]] = defaultdict(list)
     for sim in month:
         by_day[sim.visit.claim.service_date()].append(sim)
     due: dict[date, list[tuple[Services, Claim, Any]]] = defaultdict(list)  # responses by arrival day
-    end = max(by_day) + timedelta(days=25)
+    end = until or max(by_day) + timedelta(days=25)
     day = start
     stats: Counter[str] = Counter()
     while day <= end:
+        people = people_until is None or day <= people_until
         for clinic, svc in services.items():
             # 09:00: the HIS has the insurer responses that arrived; ClaimMend triages them.
             _set_now(svc, _at(day, 9))
@@ -339,29 +356,33 @@ def run_claimmend(month: list[SimVisit], history: list[Claim], workdir: Path, se
                 ingest_response(rsvc, claim_response_bundle(response, claim))
             # 10:00: doctors answer yesterday's queries by updating the note in the HIS.
             _set_now(svc, _at(day, 10))
-            stats["doctor_answers"] += doctors_answer(svc, sims, _at(day, 0) - timedelta(days=1), rng)
+            if people:
+                stats["doctor_answers"] += doctors_answer(svc, sims, _at(day, 0) - timedelta(days=1), rng)
             # 13:00: staff work the queues, fix what was handed to them, and send ready claims.
             _set_now(svc, _at(day, 13))
-            stats["approvals"] += staff_pass(svc)
-            stats["staff_his_fixes"] += staff_fix_in_his(svc, sims, rng)
-            stats["approvals"] += staff_pass(svc)
-            if day.weekday() == 6:  # the owner reviews learned rules on Sundays
-                for rule in list(
-                    svc.session.execute(select(LearnedRule).where(LearnedRule.status == "proposed")).scalars()
+            if people:
+                stats["approvals"] += staff_pass(svc)
+                stats["staff_his_fixes"] += staff_fix_in_his(svc, sims, rng)
+                stats["approvals"] += staff_pass(svc)
+                if day.weekday() == 6:  # the owner reviews learned rules on Sundays
+                    for rule in list(
+                        svc.session.execute(
+                            select(LearnedRule).where(LearnedRule.status == "proposed")
+                        ).scalars()
+                    ):
+                        decide_learned(svc, rule, True, "user:owner", None)
+                        stats["learned_rules_approved"] += 1
+                for case in list(
+                    svc.session.execute(select(ClaimCase).where(ClaimCase.state == "ready")).scalars()
                 ):
-                    decide_learned(svc, rule, True, "user:owner", None)
-                    stats["learned_rules_approved"] += 1
-            for case in list(
-                svc.session.execute(select(ClaimCase).where(ClaimCase.state == "ready")).scalars()
-            ):
-                apply_event(svc, case, CaseEvent.SENT_BY_STAFF, "user:billing")
-                if case.sent_at is not None:
-                    case.resubmissions += 1
-                    stats["resubmissions"] += 1
-                case.sent_at = svc.now
-                claim = parse_claim(case.bundle)
-                response = payers[case.payer_license].adjudicate(claim, day)
-                due[day + timedelta(days=ASSUMPTIONS["response_days"])].append((svc, claim, response))
+                    apply_event(svc, case, CaseEvent.SENT_BY_STAFF, "user:billing")
+                    if case.sent_at is not None:
+                        case.resubmissions += 1
+                        stats["resubmissions"] += 1
+                    case.sent_at = svc.now
+                    claim = parse_claim(case.bundle)
+                    response = payers[case.payer_license].adjudicate(claim, day)
+                    due[day + timedelta(days=ASSUMPTIONS["response_days"])].append((svc, claim, response))
             # 20:00: the HIS exports the day's claims and notes; ClaimMend checks them.
             _set_now(svc, _at(day, 20))
             for sim in by_day.get(day, []):
@@ -392,7 +413,8 @@ def run_claimmend(month: list[SimVisit], history: list[Claim], workdir: Path, se
         stats["learned_rules"] += (
             svc.session.query(LearnedRule).filter(LearnedRule.status == "approved").count()
         )
-        svc.session.close()
+        if own_services:
+            svc.session.close()
     arm.extra = {"activity": dict(stats)}
     return arm
 
