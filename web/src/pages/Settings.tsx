@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Me, type Settings as Data } from "../api";
+import { api, type Me, type Settings as Data, type UserRow } from "../api";
 
 const LEVELS = ["Shadow (record only)", "Suggest (a person approves)", "Act (within limits)"];
 
@@ -28,6 +28,73 @@ function AddUser() {
         </label>
         <label>Password (12+ characters)<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
         <button type="submit">Add user</button>
+      </form>
+      {note && <p className="small">{note}</p>}
+    </section>
+  );
+}
+
+function Users({ me }: { me: Me }) {
+  const [rows, setRows] = useState<UserRow[]>([]);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => { api.users().then(setRows).catch((e) => setNote(String(e))); }, []);
+  useEffect(load, [load]);
+  async function run(task: Promise<unknown>, done: string) {
+    try { await task; setNote(done); load(); } catch (err) { setNote(err instanceof Error ? err.message : "Failed"); }
+  }
+  function reset(username: string) {
+    const password = window.prompt(`New password for ${username} (12+ characters). Their open sessions end.`);
+    if (password) run(api.setPassword(username, password), `Password set for ${username}.`);
+  }
+  return (
+    <section>
+      <h2>People with access</h2>
+      <table>
+        <thead><tr><th>User</th><th>Role</th><th>Status</th><th /></tr></thead>
+        <tbody>
+          {rows.map((u) => (
+            <tr key={u.username}>
+              <td>{u.username}</td><td>{u.role}</td><td>{u.disabled ? "Disabled" : "Active"}</td>
+              <td className="row">
+                {u.username !== me.username && (
+                  <>
+                    <button className="secondary" onClick={() => reset(u.username)}>Set password</button>
+                    <button className="secondary" onClick={() => run(api.disableUser(u.username, !u.disabled),
+                      `${u.username} ${u.disabled ? "enabled" : "disabled"}.`)}>
+                      {u.disabled ? "Enable" : "Disable"}
+                    </button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note && <p className="small">{note}</p>}
+    </section>
+  );
+}
+
+function OwnPassword({ me }: { me: Me }) {
+  const [form, setForm] = useState({ current: "", next: "" });
+  const [note, setNote] = useState("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await api.setPassword(me.username, form.next, form.current);
+      setNote("Password changed. Other sessions of yours have ended.");
+      setForm({ current: "", next: "" });
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not change the password");
+    }
+  }
+  return (
+    <section>
+      <h2>Your password</h2>
+      <form className="row" onSubmit={submit}>
+        <label>Current<input type="password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} /></label>
+        <label>New (12+ characters)<input type="password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} /></label>
+        <button type="submit">Change</button>
       </form>
       {note && <p className="small">{note}</p>}
     </section>
@@ -95,9 +162,9 @@ export default function Settings({ me }: { me: Me }) {
         </table>
       </section>
 
-      {owner && (
-        <AddUser />
-      )}
+      {owner && <Users me={me} />}
+      {owner && <AddUser />}
+      <OwnPassword me={me} />
       {owner && (
         <section>
           <h2>Audit log</h2>

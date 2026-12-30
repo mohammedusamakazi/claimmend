@@ -46,6 +46,9 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16))  # billing | coder | owner | operator
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Sessions signed in before this moment are no longer valid (password changed, user disabled).
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
 
 

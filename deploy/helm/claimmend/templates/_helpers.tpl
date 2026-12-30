@@ -7,6 +7,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- define "claimmend.env" -}}
 - {name: CLAIMMEND_PROFILE, value: {{ .Values.profile | quote }}}
 - {name: CLAIMMEND_DEMO_MODE, value: {{ .Values.demoMode | quote }}}
+- {name: CLAIMMEND_COOKIE_SECURE, value: {{ .Values.cookieSecure | quote }}}
 - {name: CLAIMMEND_DATA_DIR, value: /srv/data}
 - {name: CLAIMMEND_HIS_MODE, value: {{ .Values.his.mode | quote }}}
 - {name: CLAIMMEND_HIS_FHIR_URL, value: {{ .Values.his.fhirUrl | quote }}}

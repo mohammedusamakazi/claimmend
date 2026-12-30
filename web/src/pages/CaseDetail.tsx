@@ -25,6 +25,23 @@ export default function CaseDetail({ me }: { me: Me }) {
     );
   }
 
+  if (data.restricted) {
+    return (
+      <div className="stack">
+        <h1>{c.claim}</h1>
+        <p>State {c.state}. Payer {c.payer}. The operator role sees whether checks ran, not the patient, note or claim lines.</p>
+        <table>
+          <thead><tr><th>Rule</th><th>Reason</th><th>Severity</th><th>Status</th></tr></thead>
+          <tbody>
+            {(data.restricted_findings ?? []).map((f, i) => (
+              <tr key={i}><td>{f.rule}</td><td>{f.reason}</td><td>{f.severity}</td><td>{f.status}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   const open = (data.findings ?? []).filter((f) => f.status === "open");
   const closed = (data.findings ?? []).filter((f) => f.status !== "open");
   const pending = (data.proposals ?? []).filter((p) => p.status === "pending");

@@ -11,7 +11,7 @@ the fixing for them.
 | **Coder** | Approve diagnosis and service code changes, which only a coder or owner can approve |
 | **Doctor** | Answer the occasional short query ("Visit E-4471: please complete the treatment plan") by updating the note in the HIS. No ClaimMend account needed |
 | **Owner** | Co-approve changes that raise a claim, approve **Learned rules** weekly, read **Reports**, manage **Settings** and users |
-| **Operator (IT)** | Read-only access to check the system is working |
+| **Operator (IT)** | Read-only access to check the system is working: case states and rule results, never notes, claim lines, drafts or messages |
 
 ## The screens
 | Screen | What it shows | What you do there |
@@ -22,7 +22,7 @@ the fixing for them.
 | **Reports** | The rejection X-ray: claims, accepted first time, staff time saved, doctor queries, rejections by reason, insurer and doctor | Pick 7, 30 or 90 days |
 | **Learned rules** | Rules proposed from repeated insurer rejections, with the rejections behind them | Owner: **Approve** or **Reject** |
 | **Skipped payers** | Claims not processed because their payer is not on the allow-list (identifiers only) | Check nothing was skipped by mistake |
-| **Settings** | Kill switch, autonomy per action, payer allow-list, users, audit log | Owner: change settings, add users, **Verify the hash chain** |
+| **Settings** | Kill switch, autonomy per action, payer allow-list, users, audit log, your password | Owner: change settings, add, disable and reset users, **Verify the hash chain**. Everyone: change their own password |
 
 ## Common tasks
 **Approve a fix**

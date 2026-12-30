@@ -22,6 +22,8 @@ The installer creates `.env` from [`.env.example`](../.env.example) with random 
 | Variable | Meaning |
 |---|---|
 | `POSTGRES_PASSWORD`, `CLAIMMEND_SESSION_SECRET` | Random secrets; created by the installer |
+| `CLAIMMEND_BACKUP_PASSPHRASE` | Encrypts `make backup` files. Keep a copy away from the server |
+| `CLAIMMEND_COOKIE_SECURE` | `true` (default): the session cookie is sent over HTTPS only, so serve the app through a TLS reverse proxy. `false` only for the local demo on http://localhost |
 | `CLAIMMEND_OWNER_USERNAME`, `CLAIMMEND_OWNER_PASSWORD` | The first owner account, created on first start |
 | `CLAIMMEND_PROFILE` | File name in `config/clinics/` without `.yaml` |
 | `CLAIMMEND_HIS_MODE` | `folder`, `csv` or `fhir` (step 5) |

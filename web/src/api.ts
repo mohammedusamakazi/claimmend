@@ -35,7 +35,10 @@ export type CaseDetail = {
   messages?: { direction: string; channel: string; body: string; at: string }[];
   drafts?: { id: number; kind: string; text: string; reason_codes: string[] }[];
   audit?: { at: string; actor: string; event: string; data: Record<string, unknown> }[];
+  restricted?: boolean;
+  restricted_findings?: { rule: string; reason: string; severity: string; status: string }[];
 };
+export type UserRow = { username: string; role: Role; disabled: boolean; created: string };
 export type Skipped = { id: number; claim: string; payer: string; service_date: string; reason: string };
 export type Payer = { license: string; name: string; model: string; source: string; approved_by: string; approved_on: string };
 export type Learned = {
@@ -96,6 +99,11 @@ export const api = {
     post<{ applied: number }>("/api/settings/autonomy", { action, level }),
   addUser: (username: string, role: string, password: string) =>
     post<{ username: string }>("/api/users", { username, role, password }),
+  users: () => call<UserRow[]>("/api/users"),
+  setPassword: (username: string, password: string, current_password = "") =>
+    post<{ ok: boolean }>(`/api/users/${encodeURIComponent(username)}/password`, { password, current_password }),
+  disableUser: (username: string, disabled: boolean) =>
+    post<{ disabled: boolean }>(`/api/users/${encodeURIComponent(username)}/disable`, { disabled }),
   report: (days = 30) => call<Report>(`/api/reports/summary?days=${days}`),
   learned: () => call<Learned[]>("/api/learned"),
   decideLearned: (id: number, approve: boolean) => post<{ status: string }>(`/api/learned/${id}/decide`, { approve }),

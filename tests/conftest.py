@@ -131,3 +131,8 @@ def make_case(svc: Services, visit: Visit, state: str = "checked") -> ClaimCase:
 
 def user(svc: Services, name: str) -> User:
     return svc.session.query(User).filter_by(username=name).one()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # The test client speaks plain HTTP: a Secure cookie would never come back.
+    os.environ.setdefault("CLAIMMEND_COOKIE_SECURE", "false")

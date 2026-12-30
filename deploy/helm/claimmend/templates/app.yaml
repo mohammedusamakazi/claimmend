@@ -14,14 +14,25 @@ spec:
         app.kubernetes.io/component: app
     spec:
       {{- include "claimmend.podSecurityContext" 10001 | nindent 6 }}
+      initContainers:
+        - name: wait-for-schema
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "claimmend.migrate", "wait"]
+          envFrom: [{secretRef: {name: {{ .Values.existingSecret }}}}]
+          env: {{- include "claimmend.env" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "claimmend.securityContext" . | nindent 10 }}
       containers:
         - name: app
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The schema is migrated once by the migrate Job, not by every replica.
+          command: ["uvicorn", "claimmend.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
           envFrom: [{secretRef: {name: {{ .Values.existingSecret }}}}]
           env: {{- include "claimmend.env" . | nindent 12 }}
           ports: [{name: http, containerPort: 8000}]
-          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 10}
+          readinessProbe: {httpGet: {path: /ready, port: http}, periodSeconds: 10}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 20, failureThreshold: 6}
           resources: {{- toYaml .Values.app.resources | nindent 12 }}
           {{- include "claimmend.securityContext" . | nindent 10 }}
@@ -49,6 +60,22 @@ spec:
         app.kubernetes.io/component: worker
     spec:
       {{- include "claimmend.podSecurityContext" 10001 | nindent 6 }}
+      # App and worker share a ReadWriteOnce volume (the HIS folder), so they run on the same node.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: app}
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: wait-for-schema
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "claimmend.migrate", "wait"]
+          envFrom: [{secretRef: {name: {{ .Values.existingSecret }}}}]
+          env: {{- include "claimmend.env" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          {{- include "claimmend.securityContext" . | nindent 10 }}
       containers:
         - name: worker
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -56,6 +83,13 @@ spec:
           command: ["python", "-m", "claimmend.worker", "--interval", "{{ .Values.worker.intervalSeconds }}"]
           envFrom: [{secretRef: {name: {{ .Values.existingSecret }}}}]
           env: {{- include "claimmend.env" . | nindent 12 }}
+          # Alive while the worker has finished a pass in the last 5 minutes (it touches this file).
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/worker-heartbeat') > 300)"]
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            failureThreshold: 3
           resources: {{- toYaml .Values.worker.resources | nindent 12 }}
           {{- include "claimmend.securityContext" . | nindent 10 }}
           volumeMounts:

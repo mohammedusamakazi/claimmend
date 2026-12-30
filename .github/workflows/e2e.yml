@@ -57,6 +57,21 @@ jobs:
           npx playwright install --with-deps chromium
           mkdir -p screenshots
           npx playwright test
+      - name: Encrypted backup, refused restore over live data, restore into an empty database
+        shell: bash
+        env:
+          CLAIMMEND_BACKUP_PASSPHRASE: ci-only-backup-passphrase
+        run: |
+          set -euo pipefail
+          before=$($C exec -T postgres psql -U claimmend -d claimmend -tAc "SELECT count(*) FROM claim_cases")
+          COMPOSE="$C" scripts/backup.sh
+          file=$(ls backups/*.dump.enc | tail -1)
+          if head -c 64 "$file" | grep -aq "PGDMP"; then echo "backup is not encrypted"; exit 1; fi
+          if COMPOSE="$C" scripts/restore.sh "$file"; then echo "restore over live data was not refused"; exit 1; fi
+          $C exec -T postgres psql -U claimmend -d claimmend -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+          COMPOSE="$C" scripts/restore.sh "$file"
+          after=$($C exec -T postgres psql -U claimmend -d claimmend -tAc "SELECT count(*) FROM claim_cases")
+          test "$before" = "$after" && echo "restored $after claims"
       - name: Logs on failure
         if: failure()
         run: $C logs --no-color > stack.log

@@ -71,7 +71,8 @@ address on a trusted network.
 | `make up` / `make down` | Start or stop (data stays in Docker volumes) |
 | `make restart` | Apply changes to `config/` or `.env` |
 | `make logs` | Follow app and worker logs |
-| `make backup` | Dump the database to `backups/claimmend-<date>.sql.gz` |
+| `make backup` | Encrypted, checked database backup in `backups/` (set `CLAIMMEND_BACKUP_PASSPHRASE` first) |
+| `make restore FILE=...` | Restore a backup into a fresh install and verify the audit chain |
 | `make demo-month` | The simulated month comparison |
 
 ## C. Kubernetes (Helm)
@@ -115,15 +116,19 @@ make backup
 git fetch --tags && git checkout <new release tag>
 docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml up -d --build
 ```
-Database migrations run automatically when the app starts.
+Database migrations run once when the app starts (on Kubernetes, in a migration Job).
 
 ## Restore a backup
+Backups hold patient notes and claims, so `make backup` encrypts them (AES-256, key derived from
+`CLAIMMEND_BACKUP_PASSPHRASE`) and checks each file can be read back. Copy them off the server, and
+keep the passphrase somewhere other than the server: without it a backup cannot be restored.
+
 ```bash
-gunzip -c backups/claimmend-<date>.sql.gz | \
-  docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml \
-  exec -T postgres psql -U claimmend claimmend
+make restore FILE=backups/claimmend-<date-time>.dump.enc
 ```
-Restore into an empty database (a fresh install), then verify the audit chain in Settings.
+The restore refuses a database that already holds claims, so it never lands on top of live data:
+restore into a fresh install. It stops the worker, restores, brings the schema up to date, verifies
+the audit chain and starts the worker again.
 
 ## Troubleshooting
 | Symptom | Cause and fix |
