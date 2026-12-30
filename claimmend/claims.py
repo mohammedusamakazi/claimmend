@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -65,6 +65,9 @@ class SupportingInfo(BaseModel):
     quantity: Decimal | None = None
     unit: str | None = None
     attachment_title: str | None = None
+    # The FHIR Attachment of a document the HIS holds (title, creation, and url + size + hash, or
+    # data). ClaimMend passes it through as it is and never creates document content.
+    attachment: dict[str, Any] | None = None
 
 
 class Diagnosis(BaseModel):

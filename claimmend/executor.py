@@ -149,7 +149,16 @@ def _run(svc: Services, proposal: Proposal, action: a.Action) -> dict[str, Any]:
             check_case(svc, case)
             return result
         case a.AttachExistingDocument():
-            case.bundle, _ = apply_fix(case.bundle, AddAttachment(title=action.title))
+            case.bundle, _ = apply_fix(
+                case.bundle,
+                AddAttachment(
+                    title=action.title,
+                    url=action.url,
+                    size=action.size,
+                    hash=action.hash,
+                    creation=action.creation,
+                ),
+            )
             return {
                 "attached": action.title,
                 "draft": _write_back(svc, case, proposal.idempotency_key),

@@ -57,13 +57,13 @@ def _supporting(info: SupportingInfo, timing: str) -> Json:
     elif info.category == "investigation-result":
         entry["code"] = _coding(s.INVESTIGATION_RESULT, info.code or "INP")
         if info.code == "IRA":  # results available: NPHIES rule BV-00846 requires the report itself
-            entry["valueAttachment"] = {
+            entry["valueAttachment"] = info.attachment or {
                 "contentType": "application/pdf",
                 "title": info.attachment_title or "investigation-results.pdf",
                 "creation": timing[:10],
             }
     elif info.category == "attachment":
-        entry["valueAttachment"] = {
+        entry["valueAttachment"] = info.attachment or {
             "contentType": "application/pdf",
             "title": info.attachment_title or "document.pdf",
             "creation": timing[:10],

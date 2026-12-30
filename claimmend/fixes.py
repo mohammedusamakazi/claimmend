@@ -83,6 +83,11 @@ class AddAttachment(BaseModel):
 
     kind: Literal["add_attachment"] = "add_attachment"
     title: str
+    url: str  # where the HIS serves the document
+    size: int
+    hash: str  # base64 SHA-1 of the document, as FHIR Attachment.hash
+    creation: str  # YYYY-MM-DD
+    content_type: str = "application/pdf"
 
 
 Fix = Annotated[
@@ -241,5 +246,12 @@ def apply_fix(bundle: Json, fix: Fix) -> tuple[Json, Decimal]:
             _recalculate(claim, only=fix.sequence)
         case AddAttachment():
             info = _new_info(claim, "attachment")
-            info["valueAttachment"] = {"contentType": "application/pdf", "title": fix.title}
+            info["valueAttachment"] = {
+                "contentType": fix.content_type,
+                "title": fix.title,
+                "creation": fix.creation,
+                "url": fix.url,
+                "size": fix.size,
+                "hash": fix.hash,
+            }
     return out, claim_total(out) - before

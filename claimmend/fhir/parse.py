@@ -123,6 +123,7 @@ def _supporting(entry: Json) -> SupportingInfo:
         info.text = info.text or entry["code"].get("text") or coding.get("display")
     if "valueAttachment" in entry:
         info.attachment_title = entry["valueAttachment"].get("title")
+        info.attachment = dict(entry["valueAttachment"])
     return info
 
 

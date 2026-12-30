@@ -33,6 +33,7 @@ from claimmend.fixes import (
     SetVitalSign,
     apply_fix,
 )
+from synth.documents import document_reference
 from synth.visits import Visit, generate
 
 
@@ -78,7 +79,18 @@ def _fixes(visit: Visit) -> list[Fix]:
         ReplaceServiceCode(
             sequence=1, code="DEMO-FUP", display="Follow-up consultation", unit_price=Decimal("0")
         ),
-        AddAttachment(title="visit-note.pdf"),
+        AddAttachment(
+            **{
+                k: v
+                for k, v in document_reference(
+                    claim.identifier_system.rsplit("/identifiers/", 1)[0],
+                    f"note-{claim.identifier}",
+                    "visit-note.pdf",
+                    claim.created.date().isoformat(),
+                ).items()
+                if k in {"title", "url", "size", "hash", "creation"}
+            }
+        ),
     ]
 
 

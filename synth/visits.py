@@ -26,6 +26,7 @@ from claimmend.claims import (
 from claimmend.codes import CodeList, load_codes
 from claimmend.config import load_profile
 from claimmend.fhir import systems as s
+from synth.documents import document_reference
 from synth.scenarios import NOTE_LABELS, SCENARIOS, VITAL_RANGES, Scenario
 from synth.world import Clinic, build_clinics, insurer_by_license
 
@@ -170,6 +171,14 @@ def make_visit(
             code=investigation,
             code_system=s.INVESTIGATION_RESULT,
             attachment_title="investigation-results.pdf" if investigation == "IRA" else None,
+            attachment=document_reference(
+                clinic.base_url,
+                f"lab-{clinic.key}-{number}",
+                "investigation-results.pdf",
+                when.date().isoformat(),
+            )
+            if investigation == "IRA"
+            else None,
         )
     )
 
