@@ -25,7 +25,8 @@ def render(text: str) -> str:
         source = DIAGRAMS / f"{match.group(2)}.mmd"
         if not source.exists():
             raise SystemExit(f"unknown diagram {match.group(2)!r}")
-        return f"{match.group(1)}```mermaid\n{source.read_text(encoding='utf-8').rstrip()}\n```\n{match.group(4)}"
+        body = source.read_text(encoding="utf-8").rstrip()
+        return f"{match.group(1)}```mermaid\n{body}\n```\n{match.group(4)}"
 
     return BLOCK.sub(fill, text)
 
