@@ -122,7 +122,7 @@ async function signIn(username: string): Promise<void> {
   await click(page.getByRole("button", { name: "Sign in" }));
   // The app returns to the page you were on, so wait for the signed-in menu, not a heading.
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-  await expect(page.getByText(`${username} (`)).toBeVisible();
+  await expect(page.locator(".who")).toContainText(`${username} (`);
 }
 
 async function openClaim(claim: string, tab = "All work"): Promise<void> {
