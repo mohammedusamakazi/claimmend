@@ -46,6 +46,10 @@ class AttachExistingDocument(_Action):
     type: Literal["attach_existing_document"] = "attach_existing_document"
     document_id: int  # a document the HIS already holds for this encounter
     title: str
+    url: str
+    size: int
+    hash: str
+    creation: str
 
 
 class ScheduleRecheck(_Action):

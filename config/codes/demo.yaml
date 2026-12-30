@@ -28,7 +28,7 @@ diagnoses:
 
 services:
   - code: 83600-00-10
-    display: Office assessment by a specialist, new or established patient
+    display: Office Assessment for diagnosis treatment and counselling of a new or established patient by Specialist
     kind: consultation
     price: 300
   - {code: DEMO-CONS-GP, display: General practitioner consultation, kind: consultation, price: 150}

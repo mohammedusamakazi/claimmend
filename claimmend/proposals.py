@@ -27,6 +27,7 @@ from claimmend.domain.actions import (
 from claimmend.domain.cases import CaseState
 from claimmend.domain.policy import Decision, Outcome, PolicyContext, evaluate
 from claimmend.fixes import SetSupportingText, SetVitalSign, apply_fix
+from claimmend.keys import fit
 from claimmend.models import ClaimCase, Message, Proposal
 from claimmend.services import Services
 
@@ -105,6 +106,9 @@ def _context(
     )
 
 
+IDEMPOTENCY_KEY_LENGTH = 80  # the column size in models.Proposal
+
+
 def propose(
     svc: Services,
     action: Action,
@@ -115,6 +119,7 @@ def propose(
     confidence: float | None = None,
     actor: str = "system",
 ) -> Proposal:
+    key = fit(key, IDEMPOTENCY_KEY_LENGTH)
     existing = svc.session.execute(
         select(Proposal).where(Proposal.idempotency_key == key)
     ).scalar_one_or_none()

@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from claimmend.keys import fit
 from claimmend.models import Job
 
 MAX_ATTEMPTS = 5
@@ -26,6 +27,7 @@ def enqueue(
     run_at: datetime,
     dedupe_key: str | None = None,
 ) -> Job | None:
+    dedupe_key = fit(dedupe_key, 128) if dedupe_key else None
     if dedupe_key and session.execute(select(Job.id).where(Job.dedupe_key == dedupe_key)).first():
         return None
     job = Job(kind=kind, payload=payload, run_at=run_at, dedupe_key=dedupe_key)

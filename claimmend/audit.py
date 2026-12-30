@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from claimmend.keys import fit
 from claimmend.models import AuditEntry
 from claimmend.privacy import mask_payload
 
@@ -69,15 +70,16 @@ def record(
     prev_hash = last or GENESIS
     ts = (now or datetime.now(UTC)).astimezone(UTC)
     masked = json.loads(_canonical(mask_payload(data or {})))
+    actor, entity_id = fit(actor, 64), fit(str(entity_id), 64)  # hash exactly what is stored
     entry = AuditEntry(
         ts=ts,
         actor=actor,
         event=event,
         entity=entity,
-        entity_id=str(entity_id),
+        entity_id=entity_id,
         data=masked,
         prev_hash=prev_hash,
-        hash=compute_hash(prev_hash, ts, actor, event, entity, str(entity_id), masked),
+        hash=compute_hash(prev_hash, ts, actor, event, entity, entity_id, masked),
     )
     session.add(entry)
     session.flush()
