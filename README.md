@@ -9,7 +9,7 @@
 
 A self-hosted assistant for a clinic's insurance team. It **checks each claim before it is sent**,
 **chases doctors** for missing documentation, and when a claim comes back rejected it **explains why
-and drafts the fix**. A person approves every change. A local model only. Nothing leaves the clinic.
+and drafts the fix**. A person approves every change. A local model only: patient data stays on the clinic's server.
 
 Saudi Arabia (NPHIES, outpatient professional claims) first. Everything in this repository is
 synthetic: MUK Family Clinic, MUK Skin Clinic, Demo Payer A, B and C.
@@ -290,8 +290,9 @@ job summary has the current numbers.
 **Simulated month:** 243 visits at two clinics, 60 exported with a defect. Sent as exported: 67.6%
 accepted first time, SAR 19,031 rejected at first pass. Through ClaimMend: 94.5%, SAR 2,357.50; what is
 left is rejections no claim fix prevents and insurer terms ClaimMend had not learned yet. These rates
-rest on stated assumptions (defect share, doctors answering, staff fixing) and on rules and defects
-written by the same author; [docs/evals.md](docs/evals.md) explains how to read them.
+rest on stated assumptions (defect share, doctors answering, staff fixing, and staff approving every
+proposal, so they show what the checks can catch, not how often people agree) and on rules and
+defects written by the same author; [docs/evals.md](docs/evals.md) explains how to read them.
 
 ## Quick start
 Prerequisites: Docker Engine 24+ with Compose v2, 8 GB of memory and 10 GB of free disk for the demo.
@@ -315,7 +316,7 @@ and HIS connection). Step by step: [installation](docs/installation.md), [setup]
 ## Deployment options
 | Option | How | For |
 |---|---|---|
-| Clinic server (default) | Docker Compose + `deploy/installer/install.sh` | Most clinics; data never leaves the building |
+| Clinic server (default) | Docker Compose + `deploy/installer/install.sh` | Most clinics; patient data stays in the building (doctor reminders name only the encounter and what is missing) |
 | Clinic's own cloud | `deploy/terraform/aws-vm`: one encrypted VM, no inbound ports, SSM access, daily snapshots; region chosen for data residency | Clinic groups without a server room |
 | Hosted, one release per clinic | `deploy/helm/claimmend` | Billing firms running several clinics |
 
@@ -391,6 +392,7 @@ Triggers, steps and outputs of each, and the clinic's day-to-day workflows: [doc
 | [Technology stack](docs/tech-stack.md) | Every technology and version, its role, why it was chosen, what was not |
 | [Workflows](docs/workflows.md) | The clinic's daily workflows and every GitHub Actions workflow |
 | [Evals](docs/evals.md) | Suites, gates, the simulated month and how to read the numbers |
+| [Models](docs/models.md) | Which local model runs where, what is measured and what is not yet |
 | [Privacy and security](docs/privacy.md) | Where data lives, access, audit, secrets, network |
 | [Onboarding](docs/onboarding.md) | Installing at a clinic, step by step |
 | [What I'd do in production](docs/production.md) | The gaps before a clinic relies on it |

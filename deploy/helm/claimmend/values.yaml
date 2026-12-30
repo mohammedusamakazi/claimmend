@@ -7,6 +7,8 @@ image:
 # A clinic profile in config/clinics/ (headings, payer allow-list, rule overlays).
 profile: muk-family
 demoMode: false
+# Session cookie over HTTPS only (put the app behind a TLS ingress).
+cookieSecure: true
 
 # Secrets are never put in values. Create this Secret first (see docs/production.md):
 #   kubectl create secret generic claimmend --from-env-file=.env

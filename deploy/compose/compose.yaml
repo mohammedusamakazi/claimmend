@@ -11,6 +11,7 @@ x-app-env: &app-env
   # edit a file, then `make restart`. Defaults to this repository's config/.
   CLAIMMEND_CONFIG_DIR: /srv/clinic-config
   CLAIMMEND_DEMO_MODE: ${CLAIMMEND_DEMO_MODE:-false}
+  CLAIMMEND_COOKIE_SECURE: ${CLAIMMEND_COOKIE_SECURE:-true}
   CLAIMMEND_SESSION_SECRET: ${CLAIMMEND_SESSION_SECRET:?set in .env}
   CLAIMMEND_OWNER_USERNAME: ${CLAIMMEND_OWNER_USERNAME:-owner}
   CLAIMMEND_OWNER_PASSWORD: ${CLAIMMEND_OWNER_PASSWORD:-}

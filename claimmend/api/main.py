@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -20,7 +21,15 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from claimmend import approvals, audit, reports, runtime, triage
-from claimmend.api.deps import authenticate, current_user, get_db, get_services, passwords, require
+from claimmend.api.deps import (
+    authenticate,
+    current_user,
+    get_db,
+    get_services,
+    passwords,
+    require,
+    throttle,
+)
 from claimmend.config import get_settings
 from claimmend.db import session_scope
 from claimmend.domain.actions import TIERS, Tier
@@ -69,14 +78,22 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=settings.session_secret.get_secret_value(),
     same_site="strict",
-    https_only=False,
+    https_only=settings.cookie_secure,
     max_age=12 * 3600,
 )
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
+    """Liveness: the process answers."""
     return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready(session: Session = Depends(get_db)) -> dict[str, str]:
+    """Readiness: the database answers too."""
+    session.execute(select(1))
+    return {"status": "ready"}
 
 
 # ---------------------------------------------------------------- auth and users
@@ -87,15 +104,29 @@ class Login(BaseModel):
     password: str
 
 
-@app.post("/api/auth/login")
-def login(body: Login, request: Request, session: Session = Depends(get_db)) -> dict[str, str]:
+@app.post("/api/auth/login", response_model=None)
+def login(body: Login, request: Request, session: Session = Depends(get_db)) -> dict[str, str] | JSONResponse:
+    now = datetime.now(UTC)
+    if throttle.blocked(body.username, now):
+        return JSONResponse({"detail": "too many failed sign-ins; try again in 15 minutes"}, status_code=429)
     user = authenticate(session, body.username, body.password)
     if user is None:
+        throttle.failed(body.username, now)
+        known = session.execute(select(User.id).where(User.username == body.username)).first()
+        # Returned, not raised, so the session commits and the failure stays in the audit log. A
+        # name that is no user is not stored: people type passwords into the username field.
         audit.record(
-            session, actor="unknown", event="login_failed", entity="user", entity_id=body.username, data={}
+            session,
+            actor="unknown",
+            event="login_failed",
+            entity="user",
+            entity_id=body.username if known else "(unknown user)",
+            data={},
         )
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong username or password")
+        return JSONResponse({"detail": "wrong username or password"}, status_code=401)
+    throttle.succeeded(body.username)
     request.session["user_id"] = user.id
+    request.session["issued"] = now.timestamp()
     return {"username": user.username, "role": user.role}
 
 
@@ -114,6 +145,76 @@ class NewUser(BaseModel):
     username: str
     password: str
     role: str = "billing"
+
+
+@app.get("/api/users")
+def list_users(_: User = Depends(owner_only), session: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    return [
+        {"username": u.username, "role": u.role, "disabled": u.disabled, "created": u.created_at.isoformat()}
+        for u in session.execute(select(User).order_by(User.username)).scalars()
+    ]
+
+
+class NewPassword(BaseModel):
+    password: str
+    current_password: str = ""  # needed when you change your own
+
+
+@app.post("/api/users/{username}/password")
+def set_password(
+    username: str,
+    body: NewPassword,
+    request: Request,
+    me: User = Depends(current_user),
+    session: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """The owner sets anyone's password; anyone changes their own with the current one."""
+    user = session.execute(select(User).where(User.username == username)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(404, "no such user")
+    if user.id == me.id:
+        if not passwords.verify(body.current_password, me.password_hash):
+            raise HTTPException(403, "current password is wrong")
+    elif me.role != "owner":
+        raise HTTPException(403, "only the owner sets another user's password")
+    if len(body.password) < 12:
+        raise HTTPException(400, "password at least 12 characters")
+    now = datetime.now(UTC)
+    user.password_hash = passwords.hash(body.password)
+    user.sessions_valid_after = now  # every open session of this user ends
+    audit.record(
+        session, actor=f"user:{me.username}", event="password_set", entity="user", entity_id=username, data={}
+    )
+    if user.id == me.id:
+        request.session["issued"] = now.timestamp()  # keep the session that made the change
+    return {"ok": True}
+
+
+class Disable(BaseModel):
+    disabled: bool
+
+
+@app.post("/api/users/{username}/disable")
+def disable_user(
+    username: str, body: Disable, owner: User = Depends(owner_only), session: Session = Depends(get_db)
+) -> dict[str, bool]:
+    user = session.execute(select(User).where(User.username == username)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(404, "no such user")
+    if user.id == owner.id:
+        raise HTTPException(400, "you cannot disable yourself")
+    user.disabled = body.disabled
+    if body.disabled:
+        user.sessions_valid_after = datetime.now(UTC)
+    audit.record(
+        session,
+        actor=f"user:{owner.username}",
+        event="user_disabled" if body.disabled else "user_enabled",
+        entity="user",
+        entity_id=username,
+        data={},
+    )
+    return {"disabled": user.disabled}
 
 
 @app.post("/api/users")
@@ -211,10 +312,18 @@ def _case_or_404(session: Session, case_id: int) -> ClaimCase:
 
 @app.get("/api/cases/{case_id}")
 def case_detail(
-    case_id: int, _: User = Depends(current_user), session: Session = Depends(get_db)
+    case_id: int, user: User = Depends(current_user), session: Session = Depends(get_db)
 ) -> dict[str, Any]:
     case = _case_or_404(session, case_id)
     detail: dict[str, Any] = {"case": _summary(case)}
+    if user.role == "operator":
+        # IT support sees that the system works, not the patient: no note, claim, drafts or messages.
+        detail["restricted_findings"] = [
+            {"rule": f.rule_id, "reason": f.reason_code, "severity": f.severity, "status": f.status}
+            for f in case.findings
+        ]
+        detail["restricted"] = True
+        return detail
     if case.state == CaseState.SKIPPED_PAYER.value:
         detail["skip_reason"] = case.skip_reason
         return detail  # nothing else was stored

@@ -1,5 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
-# Postgres and Ollama accept traffic only from this release's app and worker pods.
+# Postgres and Ollama accept traffic only from this release's app, worker and migrate pods.
 {{- range $component := list "postgres" "ollama" }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -16,6 +16,6 @@ spec:
         - podSelector:
             matchExpressions:
               - {key: app.kubernetes.io/instance, operator: In, values: [{{ $.Release.Name }}]}
-              - {key: app.kubernetes.io/component, operator: In, values: [app, worker]}
+              - {key: app.kubernetes.io/component, operator: In, values: [app, worker, migrate]}
 {{- end }}
 {{- end }}

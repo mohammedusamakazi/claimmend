@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     owner_username: str = "owner"
     owner_password: SecretStr = SecretStr("")
     session_secret: SecretStr = SecretStr("change-me")
+    # Send the session cookie over HTTPS only. Turn off only for the local demo on http://localhost.
+    cookie_secure: bool = True
 
     # AI: local only (design decision D4). There is no cloud provider in this code base.
     ollama_url: str = "http://ollama:11434"

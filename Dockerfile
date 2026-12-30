@@ -36,4 +36,4 @@ USER claimmend
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
-CMD ["sh", "-c", "alembic upgrade head && uvicorn claimmend.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]
+CMD ["sh", "-c", "python -m claimmend.migrate upgrade && uvicorn claimmend.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers"]

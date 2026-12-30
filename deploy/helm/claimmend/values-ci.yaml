@@ -1,6 +1,7 @@
 # kind cluster in CI: demo mode, no model (the seed uses a stub), small volumes.
 image: {pullPolicy: Never}
 demoMode: true
+cookieSecure: false  # the smoke test talks plain http through a port-forward
 ollama:
   enabled: false
 postgres:
