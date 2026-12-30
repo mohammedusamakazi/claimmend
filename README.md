@@ -16,6 +16,7 @@ model only, and a person approves every change to a claim.
 Saudi Arabia (NPHIES, outpatient professional claims) first. Everything in this repository is
 synthetic: MUK Family Clinic, MUK Skin Clinic, Demo Payer A, B and C.
 
+<!-- diagram: overview -->
 ```mermaid
 flowchart LR
   classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
@@ -36,6 +37,7 @@ flowchart LR
   CHECK & READ & MEND --> GATE --> STAFF
   GATE -- "corrected drafts" --> HIS
 ```
+<!-- /diagram -->
 
 ## In 60 seconds
 - **Before sending:** 25 rules, each mapped to an official NPHIES rejection reason (missing vitals,
@@ -62,20 +64,80 @@ through the note, ask the doctor, fix and resubmit by hand, and some rejected cl
 resubmitted. ClaimMend moves that work to before the claim is sent, and makes the rest a queue of
 approvals with the evidence attached.
 
-## What it does
+## How it works: data flow
+<!-- diagram: data-flow -->
+```mermaid
+flowchart LR
+  classDef src fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef proc fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ai fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef store fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
+  classDef out fill:#E3F0EC,stroke:#0E7C6B,color:#121A2B
+
+  subgraph IN["From the clinic's HIS"]
+    C1["Claim drafts<br/>FHIR bundles or CSV rows"]:::src
+    C2["Visit notes<br/>text, PDF, scans"]:::src
+    C3["Prior authorizations"]:::src
+    C4["Claim responses<br/>approved · partial · rejected"]:::src
+  end
+
+  P1["1 · Intake<br/>adapter + parser"]:::proc
+  P2["2 · Payer check<br/>allow-list"]:::proc
+  P3["3 · Rules<br/>reason-coded checks"]:::proc
+  P4["4 · Note reading<br/>sections, then model"]:::ai
+  P5["5 · Grounding<br/>quote must match"]:::proc
+  P6["6 · Policy + approvals"]:::proc
+  P7["7 · Executor<br/>apply fix, write back"]:::proc
+  P8["8 · Triage + learning<br/>playbook per reason"]:::proc
+
+  D1[("Claim cases<br/>findings · drafts")]:::store
+  D2[("Proposals<br/>approvals")]:::store
+  D3[("Learned rules<br/>responses")]:::store
+  D4[("Audit chain")]:::store
+
+  O1["Corrected drafts<br/>HIS staging"]:::out
+  O2["Doctor queries<br/>in-app · e-mail · WhatsApp"]:::out
+  O3["Review app<br/>queues · reports"]:::out
+  O4["Skipped: identifiers only"]:::out
+
+  C1 --> P1
+  C2 --> P1
+  C3 --> P1
+  C4 --> P1
+  P1 --> P2
+  P2 -- "not listed" --> O4
+  P2 -- "listed" --> P3 --> D1
+  P3 --> P4 --> P5 --> D1
+  P1 -- "responses" --> P8
+  P8 --> D3
+  D3 -- "approved rules" --> P3
+  D1 --> P6
+  P6 --> D2
+  D2 --> O3
+  P6 -- "allowed or approved" --> P7
+  P7 --> O1
+  P7 --> O2
+  P7 -- "check again" --> P3
+  P6 -.-> D4
+  P7 -.-> D4
+  P2 -.-> D4
+```
+<!-- /diagram -->
+
 | Step | What happens | Who decides |
 |---|---|---|
-| Intake | Claim drafts, notes, prior authorizations and responses arrive from the HIS (FHIR REST, a watched folder of bundles, or CSV + PDF exports) | — |
-| Payer check | Claims to payers not on the allow-list are skipped and audited, with identifiers only | Code |
-| Rules | The rule pack runs with the insurer's contract overlay and the patient's history | Code |
-| Note reading | Sections first, then the local model; every answer grounded by quote | Code checks the model |
-| Proposals | Typed fixes and doctor queries, each with evidence and an idempotency key | Policy engine |
-| Approvals | Billing staff approve fixes; the coder approves code changes; the owner co-approves raises | People |
-| Write-back | The corrected draft goes to the HIS staging area; staff send from the HIS | People |
-| Triage | Each rejected line routed by its reason code; drafts and deadlines | Code, then people |
-| Reports | First-pass acceptance, rejections by reason, insurer and doctor, staff time saved | — |
+| 1 Intake | Claim drafts, notes, prior authorizations and responses arrive from the HIS (FHIR REST, a watched folder of bundles, or CSV + PDF exports) | — |
+| 2 Payer check | Claims to payers not on the allow-list are skipped and audited, with identifiers only | Code |
+| 3 Rules | The rule pack runs with the insurer's contract overlay, the patient's history and approved learned rules | Code |
+| 4–5 Note reading | Sections first, then the local model; every answer grounded by quote | Code checks the model |
+| 6 Policy | Typed proposals with evidence; billing approves fixes, the coder approves code changes, the owner co-approves raises | People |
+| 7 Write-back | The corrected draft goes to the HIS staging area and is checked again; staff send from the HIS | People |
+| 8 Triage | Each rejected line routed by its reason code; drafts, deadlines and proposed insurer rules | Code, then people |
+
+Each step, the tables it writes and the API are described in [docs/architecture.md](docs/architecture.md#4-data-flow).
 
 ## Architecture
+<!-- diagram: system -->
 ```mermaid
 flowchart LR
   classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
@@ -115,72 +177,26 @@ flowchart LR
   EXE -- "documentation queries" --> DR
   EXE --> DB
 ```
+<!-- /diagram -->
+
 ClaimMend never submits to NPHIES: the clinic's HIS keeps its certified connection (ADR 1). One image
-runs the API, the worker and the demo seed. More in [docs/architecture.md](docs/architecture.md).
+runs the API, the worker and the demo seed, next to PostgreSQL and Ollama.
+[docs/architecture.md](docs/architecture.md) has the deployment view, components, a claim end to end,
+the rejection and learning loop, the guardrail pipeline, case states, the data model and the interfaces.
 
-### One claim, end to end
-```mermaid
-sequenceDiagram
-  autonumber
-  participant H as HIS
-  participant C as ClaimMend
-  participant D as Doctor
-  participant S as Billing staff
-  participant I as Insurer (through the HIS)
+## Technology stack
+| Layer | Technologies |
+|---|---|
+| Review app | React 19, TypeScript 5.9, Vite 8, React Router 7; a PWA for clinic PCs and phones |
+| API and worker | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2.1, Alembic, httpx, structlog |
+| Domain | Own FHIR R4 models for the NPHIES subset; YAML rule packs validated by JSON Schema; policy engine; hash-chained audit |
+| Standards | NPHIES guide `nphies-fs` 1.0.0 (CC0), HL7 FHIR Validator 7.0.11 |
+| Local AI and documents | Ollama 0.40.21 with qwen3 (8b at the clinic, 1.7b in CI); PyMuPDF; Tesseract (English, Arabic) |
+| Data | PostgreSQL 17 (SQLite in memory for tests) |
+| Delivery | Docker, Compose with an installer, Helm, Terraform (AWS VM), GitHub Actions |
+| Quality | ruff, mypy, pytest, Vitest, Playwright, gitleaks, Trivy, Checkov |
 
-  H->>C: Claim draft + visit note
-  C->>C: Payer on the allow-list? Rules, note reading, grounding
-  C->>D: "Treatment plan missing for encounter E-4471; please complete it in the HIS"
-  D->>H: Updates the note
-  H->>C: Note changed: check again
-  C->>S: Proposed fix with evidence (occupation from the patient record)
-  S->>C: Approve
-  C->>H: Corrected draft written to staging
-  S->>I: Sends from the HIS as today
-  I-->>H: Response: CV-1-9 on one line
-  H->>C: Claim response
-  C->>S: Triage: fixable, draft prepared, deadline shown
-  Note over C: Every step is a hash-chained audit entry
-```
-
-### Guardrails on every proposal
-```mermaid
-flowchart TB
-  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
-  classDef gate fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
-  classDef stop fill:#F6F5F1,stroke:#121A2B,color:#121A2B
-
-  P["Proposal<br/>typed action + evidence + idempotency key"]:::core
-  K{"Kill switch on?"}:::gate
-  G{"Grounded?<br/>quote in note, value in quote"}:::gate
-  T{"Tier and autonomy<br/>claim changes capped at suggest"}:::gate
-  R{"Raises the claim value?"}:::gate
-  A1["One approver<br/>coder for code changes"]:::stop
-  A2["Two approvers<br/>one must be the owner"]:::stop
-  X["Executor<br/>runs once, writes audit entry"]:::core
-  N["Denied, recorded"]:::stop
-
-  P --> K -- yes --> N
-  K -- no --> G -- no --> N
-  G -- yes --> T -- "shadow" --> N
-  T -- "act within limits" --> X
-  T -- "suggest" --> R
-  R -- no --> A1 --> X
-  R -- yes --> A2 --> X
-```
-
-## Tech stack, and why
-| Layer | Choice | Why | Not chosen |
-|---|---|---|---|
-| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic | Typed models for FHIR and actions; one codebase for API and worker | A workflow engine: the state machine is a table |
-| Database | PostgreSQL 17 | Cases, rules, audit and settings in one place to back up | A queue or cache service: a clinic's volume does not need one |
-| FHIR | Own Pydantic models for the NPHIES subset used; raw bundles kept | Exact and small; conformance is the official validator's job | `fhir.resources` (not exactly R4.0.1), a HAPI server (heavy) |
-| Conformance | HL7 FHIR Validator 7.0.11 + `nphies-fs` 1.0.0 (CC0), pinned by checksum, in CI | The profiles NPHIES publishes | Hand-written schema checks |
-| Rules | YAML packs + registered Python checks, JSON Schema | Billing staff can read them in a pull request | Drools and similar: Java, opaque |
-| Model | Ollama, qwen3:8b at the clinic, qwen3:1.7b in CI | Local only; English and Arabic; JSON schema output | Cloud models: health data |
-| OCR | Tesseract (English, Arabic) via PyMuPDF and pytesseract | Scanned notes, locally | Cloud OCR |
-| Review app | React 19, Vite, PWA | Works on the clinic's PCs and phones | A desktop app |
-| Packaging | Docker Compose + installer; Helm; Terraform (AWS VM) | One server by default, hosting when needed | Kubernetes for every clinic |
+Every version, what it is used for, why it was chosen and what was not: [docs/tech-stack.md](docs/tech-stack.md).
 
 ## Guardrails first
 - **Typed actions only.** The model fills elements with quotes; it never chooses an action (ADR 6).
@@ -194,6 +210,8 @@ flowchart TB
 - **Kill switch, quiet hours, query limits per doctor per day, digests**, all in the clinic profile.
 - **Idempotent write-back:** each draft carries its proposal key; a retry never creates two drafts.
 - **Hash-chained audit log**, personal fields masked, verifiable from the app (ADR 11).
+
+The decision pipeline for every proposal is drawn in [docs/architecture.md](docs/architecture.md#7-guardrails-on-every-proposal).
 
 ## Evals
 Gates run in CI on every push (`make evals-rules`) and with the local model in `evals.yml`. All data
@@ -264,15 +282,60 @@ quote; claim changes capped at suggest with two-person raises; a payer allow-lis
 with approval; and the HL7 validator in CI rather than on the clinic server.
 
 ## Proven in CI
+<!-- diagram: ci -->
+```mermaid
+flowchart LR
+  classDef trig fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef wf fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef out fill:#E3F0EC,stroke:#0E7C6B,color:#121A2B
+
+  PR["Push to main<br/>or pull request"]:::trig
+  CI["ci.yml<br/>lint · types · tests · PostgreSQL ·<br/>migrations · model-free gates · web"]:::wf
+  FH["fhir.yml<br/>HL7 validator vs nphies-fs 1.0.0"]:::wf
+  EV["evals.yml<br/>local model through Ollama"]:::wf
+  E2["e2e.yml<br/>Compose demo · seed · month ·<br/>Playwright walkthrough"]:::wf
+  HE["helm.yml<br/>kind cluster smoke test"]:::wf
+  SE["security.yml<br/>gitleaks · Trivy · Terraform"]:::wf
+  DI["diagrams.yml<br/>Mermaid to SVG"]:::wf
+  A1["Gate table in the job summary"]:::out
+  A2["Validation report"]:::out
+  A3["Videos and screenshots"]:::out
+  A4["Rendered SVGs"]:::out
+
+  PR --> CI --> A1
+  PR --> FH --> A2
+  PR --> EV --> A1
+  PR --> E2 --> A3
+  PR --> HE
+  PR --> SE
+  PR --> DI --> A4
+```
+<!-- /diagram -->
+
 | Workflow | What it proves |
 |---|---|
-| `ci.yml` | ruff, mypy, pytest, rule-pack validation against the guide, migrations up and down on PostgreSQL, model-free eval gates, web type check, tests and build |
-| `fhir.yml` | Every generated claim, response and corrected draft of every fix type validates against `nphies-fs` 1.0.0 with the HL7 validator |
-| `evals.yml` | Note reading with the local model through Ollama on a CPU runner, English and Arabic |
-| `e2e.yml` | The Compose stack in demo mode, the seed, the simulated month, a recorded browser walkthrough |
-| `helm.yml` | The chart on a temporary kind cluster: seed, queue, report, audit chain |
-| `security.yml` | gitleaks on the full history, Trivy, Terraform validate and Checkov |
-| `diagrams.yml` | Renders the Mermaid diagrams to SVG in the project colours |
+| `ci.yml` | Lint, types, tests, PostgreSQL migrations and tests, model-free eval gates, web build |
+| `fhir.yml` | Every generated claim, response and corrected draft validates against `nphies-fs` 1.0.0 |
+| `evals.yml` | Note reading with the local model, English and Arabic |
+| `e2e.yml` | The Compose demo, seed, simulated month and a recorded browser walkthrough |
+| `helm.yml` | The chart on a temporary Kubernetes cluster |
+| `security.yml` | No secrets, no fixable critical or high vulnerabilities, valid Terraform |
+| `diagrams.yml` | Every diagram renders |
+
+Triggers, steps and outputs of each, and the clinic's day-to-day workflows: [docs/workflows.md](docs/workflows.md).
+
+## Documentation
+| Document | What it covers |
+|---|---|
+| [Architecture](docs/architecture.md) | Context, deployment, components, data flow, claim and rejection sequences, guardrails, states, data model, interfaces, configuration, code map |
+| [Technology stack](docs/tech-stack.md) | Every technology and version, its role, why it was chosen, what was not |
+| [Workflows](docs/workflows.md) | The clinic's daily workflows and every GitHub Actions workflow |
+| [Evals](docs/evals.md) | Suites, gates, the simulated month and how to read the numbers |
+| [Privacy and security](docs/privacy.md) | Where data lives, access, audit, secrets, network |
+| [Onboarding](docs/onboarding.md) | Installing at a clinic, step by step |
+| [What I'd do in production](docs/production.md) | The gaps before a clinic relies on it |
+| [Design decisions](docs/adr/README.md) | Thirteen ADRs |
+| [Diagram sources](docs/diagrams) | Mermaid sources; `make diagrams-sync` copies them into the docs |
 
 ## What I'd do in production
 Measure on the clinic's own past responses before claiming savings; licensed code lists and a tested
@@ -290,7 +353,7 @@ simulator/        simulated insurers, the simulated month, the demo seed
 evals/            eval suites and gates
 migrations/       Alembic
 deploy/           Compose, installer, Helm chart, Terraform module
-docs/             architecture, evals, privacy, onboarding, production, ADRs, diagrams
+docs/             architecture, tech stack, workflows, evals, privacy, onboarding, production, ADRs, diagrams
 ```
 
 ## Licence

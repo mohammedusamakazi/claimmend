@@ -1,0 +1,17 @@
+flowchart LR
+  classDef time fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef who fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef auto fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+
+  E["Evening<br/>HIS exports the day's claims and notes"]:::time
+  N["Overnight · ClaimMend<br/>payer check, rules, note reading,<br/>proposals, doctor queries queued"]:::auto
+  M["Morning · doctors<br/>answer queries in the HIS"]:::who
+  R["Morning · ClaimMend<br/>reads updated notes and responses,<br/>checks again, triages rejections"]:::auto
+  S["Midday · billing staff<br/>approve fixes, send ready claims<br/>from the HIS, mark them sent"]:::who
+  C["Coder<br/>approves code changes"]:::who
+  W["Weekly · owner<br/>co-approves raises, approves learned<br/>rules, reads the rejection X-ray"]:::who
+
+  E --> N --> M --> R --> S
+  S --> C
+  S --> W
+  W -. "approved rules apply to the next claims" .-> N

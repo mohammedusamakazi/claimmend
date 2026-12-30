@@ -1,0 +1,20 @@
+sequenceDiagram
+  autonumber
+  participant H as HIS
+  participant T as Triage
+  participant P as Playbook (sa.yaml)
+  participant R as Rule engine
+  participant S as Billing staff
+  participant O as Owner
+
+  H->>T: Claim response, line 1 rejected CV-1-9
+  T->>T: Match to the case, store paid amount and resubmission deadline
+  T->>P: Route for CV-1-9
+  P-->>T: claim: re-check and propose the follow-up code
+  T->>R: Check the case again with the response in its history
+  R-->>T: Fix proposed: bill DEMO-FUP instead of the consultation
+  T->>S: Proposal with evidence, deadline at the top of the queue
+  S->>T: Approve, then resend from the HIS
+  T->>T: A second CV-1-9 from Demo Payer A, 18 days after the last visit
+  T->>O: Proposed learned rule: Demo Payer A treats 18 days as a follow-up, with both rejections
+  O->>R: Approve: the rule applies to the next claims before they are sent

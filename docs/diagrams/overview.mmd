@@ -1,0 +1,18 @@
+flowchart LR
+  classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ai fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+
+  HIS["Clinic HIS<br/>sends to NPHIES"]:::ext
+  subgraph CM["ClaimMend · on the clinic's server"]
+    CHECK["Check<br/>rules → official reason codes"]:::core
+    READ["Read the note<br/>quote or it did not happen"]:::ai
+    CHASE["Chase the doctor<br/>what is missing, nothing else"]:::core
+    MEND["Mend rejections<br/>playbook per reason"]:::core
+    GATE["Policy + approvals<br/>audit chain"]:::core
+  end
+  STAFF["Billing staff<br/>approve and send"]:::ext
+  HIS -- "drafts, notes" --> CHECK --> READ --> CHASE
+  HIS -- "responses" --> MEND
+  CHECK & READ & MEND --> GATE --> STAFF
+  GATE -- "corrected drafts" --> HIS

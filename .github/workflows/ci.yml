@@ -39,6 +39,8 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Lint
         run: make lint
+      - name: Diagram copies match their sources
+        run: python scripts/sync_diagrams.py --check
       - name: Type-check
         run: make typecheck
       - name: Rule packs match their schema
