@@ -14,6 +14,18 @@ and drafts the fix**. A person approves every change. A local model only: patien
 Saudi Arabia (NPHIES, outpatient professional claims) first. Everything in this repository is
 synthetic: MUK Family Clinic, MUK Skin Clinic, Demo Payer A, B and C.
 
+## Watch the demo
+
+One morning of real work in the running app, narrated (6 minutes): three new claims are checked
+before sending; ClaimMend asks a doctor for a missing treatment plan, quotes a plan from a free-text
+note, and holds a fix that raises a claim until a second person, the owner, approves it; then a
+rejection with its drafted appeal, the rules learned from insurers, reports, settings and the audit check.
+
+[Full quality (1080p)](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/claimmend-demo.mp4) ·
+[captions](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/captions.vtt) ·
+[transcript](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/transcript.md) ·
+[how it is made](demo/README.md): recorded in CI from the demo stack, so it always shows the code as it is.
+
 ## The problem
 
 > **Clinics lose income to insurance claims that are rejected for avoidable reasons, and they find out
@@ -397,6 +409,7 @@ Triggers, steps and outputs of each, and the clinic's day-to-day workflows: [doc
 | [Onboarding](docs/onboarding.md) | Installing at a clinic, step by step |
 | [What I'd do in production](docs/production.md) | The gaps before a clinic relies on it |
 | [Design decisions](docs/adr/README.md) | Thirteen ADRs |
+| [Demo video](demo/README.md) | What the narrated demo shows and how CI records it |
 | [Diagram sources](docs/diagrams) | Mermaid sources; `make diagrams-sync` copies them into the docs |
 
 ## What I'd do in production
