@@ -1,5 +1,5 @@
 # The narrated demo video: the Compose demo stack with the clinic model, a fresh morning of work recorded
-# in a real browser on a virtual display, narration spoken by a local voice model, and ffmpeg
+# frame by frame from a real browser, narration spoken by a local voice model, and ffmpeg
 # putting them together. Nothing leaves the runner except the uploaded artifact. See demo/README.md.
 name: demo-video
 
@@ -79,7 +79,7 @@ jobs:
       - name: Install the recording tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends espeak-ng ffmpeg xvfb
+          sudo apt-get install -y -q --no-install-recommends espeak-ng ffmpeg
           pip install -q numpy==2.6.0 soundfile==0.14.0
       - name: Speak the narration
         if: steps.voice.outputs.cache-hit != 'true'
@@ -106,23 +106,12 @@ jobs:
       - name: Record the walkthrough
         working-directory: web
         env:
-          DISPLAY: ":99"
           DEMO_NARRATION: ${{ github.workspace }}/demo/voice/narration.json
           DEMO_TIMELINE: ${{ github.workspace }}/demo/out/timeline.json
         run: |
           mkdir -p ../demo/out
-          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
-          sleep 2
-          date +%s%3N > ../demo/out/capture-start-ms
-          ffmpeg -loglevel error -f x11grab -draw_mouse 0 -video_size 1920x1080 -framerate 30 -i :99 \
-            -c:v libx264 -preset ultrafast -crf 14 -pix_fmt yuv420p ../demo/out/capture.mkv &
-          capture=$!
-          status=0
           DEMO_VISIT="$C exec -T app python -m simulator.demo_visit" \
-            npx playwright test -c playwright.demo.config.ts || status=$?
-          kill -INT "$capture"
-          wait "$capture" || true
-          exit "$status"
+            npx playwright test -c playwright.demo.config.ts
       - name: Put picture, voice and captions together
         run: python demo/assemble.py --voice demo/voice --out demo/out
       - name: Logs on failure

@@ -20,7 +20,7 @@ model (qwen3:8b).
 | 1. Stack | `deploy/compose/` | The demo stack with the clinic model (`CLINIC_TEXT_MODEL`, qwen3:8b), seeded with three weeks of synthetic clinic work |
 | 2. Fresh claims | `simulator/demo_visit.py` | Writes three new claims and free-text notes to the simulated HIS, and later the doctor's updated note |
 | 3. Voice | `demo/narration.yaml`, `demo/narrate.py` | Speaks each caption sentence with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-weights voice model (Apache-2.0) run on the CPU, at the commit pinned in `versions.env` |
-| 4. Walkthrough | `web/demo/demo.spec.ts` | Playwright drives a visible Chromium on a virtual display, paced by the narration; ffmpeg records the screen |
+| 4. Walkthrough | `web/demo/demo.spec.ts` | Playwright drives Chromium, paced by the narration; Chromium streams every frame it paints, with its time (no browser bars, nothing else on screen) |
 | 5. Edit | `demo/assemble.py` | Cuts the waits while the model reads notes on a CPU, lays the narration on the timeline, and writes the MP4 with subtitles |
 
 Output (workflow artifact `claimmend-demo`): `claimmend-demo.mp4` (1080p, H.264 and AAC, with an

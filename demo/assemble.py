@@ -2,9 +2,9 @@
 
     python demo/assemble.py --voice demo/voice --out demo/out
 
-Inputs in --out: capture.mkv (the screen, from ffmpeg), capture-start-ms (when the capture
-started) and timeline.json (written by web/demo/demo.spec.ts); in --voice: narration.json with
-its WAVs (demo/narrate.py). Waiting time the walkthrough marked as a cut (a model reading notes on a CPU
+Inputs in --out: timeline.json and frames/ (written by web/demo/demo.spec.ts: every frame
+Chromium painted, with the time it was painted); in --voice: narration.json with its WAVs
+(demo/narrate.py). Waiting time the walkthrough marked as a cut (a model reading notes on a CPU
 runner) is removed, and narration and captions are placed on the shortened timeline.
 
 Writes claimmend-demo.mp4 (H.264 and AAC, with English subtitles), captions.vtt, transcript.md
@@ -24,6 +24,7 @@ import soundfile as sf
 LEAD_IN = 0.6  # seconds of picture kept before the first sentence
 TAIL = 2.5  # and after the last
 GAP_KEPT = 0.4  # of each cut, so the jump is not abrupt
+FPS = 30
 
 
 def kept_segments(start: float, end: float, cuts: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -40,8 +41,34 @@ def kept_segments(start: float, end: float, cuts: list[tuple[float, float]]) -> 
     return segments
 
 
+def source_time(segments: list[tuple[float, float]], at: float) -> float:
+    """Output time back to walkthrough time."""
+    for a, b in segments:
+        if at <= b - a:
+            return a + at
+        at -= b - a
+    return segments[-1][1]
+
+
+def frame_list(frames: list[tuple[float, str]], segments: list[tuple[float, float]], length: float) -> str:
+    """An ffmpeg concat list showing, at each 1/30 s of output, the last frame painted by then."""
+    times = [t for t, _ in frames]
+    rows: list[list] = []
+    for k in range(int(length * FPS)):
+        i = max(0, int(np.searchsorted(times, source_time(segments, k / FPS), side="right")) - 1)
+        if rows and rows[-1][0] == frames[i][1]:
+            rows[-1][1] += 1
+        else:
+            rows.append([frames[i][1], 1])
+    lines = []
+    for file, count in rows:
+        lines += [f"file 'frames/{file}'", f"duration {count / FPS:.6f}"]
+    lines.append(f"file 'frames/{rows[-1][0]}'")  # the concat demuxer drops the last duration otherwise
+    return "\n".join(lines) + "\n"
+
+
 def mapper(segments: list[tuple[float, float]]):  # noqa: ANN201
-    """Capture time to output time."""
+    """Walkthrough time to output time."""
 
     def out(t: float) -> float:
         elapsed = 0.0
@@ -68,23 +95,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).with_name("out"))
     parser.add_argument("--voice", type=Path, default=Path(__file__).with_name("voice"))
-    parser.add_argument("--capture-delay", type=float, default=0.25, help="ffmpeg start-up, seconds")
     args = parser.parse_args()
     out_dir: Path = args.out
 
     voice_dir: Path = args.voice
     narration = json.loads((voice_dir / "narration.json").read_text(encoding="utf-8"))
     timeline = json.loads((out_dir / "timeline.json").read_text(encoding="utf-8"))
-    capture_start = int((out_dir / "capture-start-ms").read_text().strip()) / 1000 + args.capture_delay
-    shift = timeline["t0_epoch_ms"] / 1000 - capture_start  # spec time 0, in capture seconds
+    t0 = timeline["t0_epoch_ms"]
+    frames = sorted(((f["t"] - t0) / 1000, f["file"]) for f in timeline["frames"])
 
     spoken = []
     for event in timeline["sentences"]:
         row = narration["scenes"][event["scene"]]["sentences"][event["index"]]
-        spoken.append((shift + event["t"] / 1000, row, narration["scenes"][event["scene"]]["title"]))
-    cuts = [(shift + a / 1000, shift + b / 1000) for a, b in timeline["cuts"]]
+        spoken.append((event["t"] / 1000, row, narration["scenes"][event["scene"]]["title"]))
+    cuts = [(a / 1000, b / 1000) for a, b in timeline["cuts"]]
     start = max(0.0, spoken[0][0] - LEAD_IN)
-    end = shift + timeline["end"] / 1000 + TAIL
+    end = timeline["end"] / 1000 + TAIL
     segments = kept_segments(start, end, cuts)
     to_out = mapper(segments)
     length = sum(b - a for a, b in segments)
@@ -117,20 +143,17 @@ def main() -> None:
         transcript.append(text)
     (out_dir / "transcript.md").write_text("\n".join(transcript).strip() + "\n", encoding="utf-8")
 
-    # One streaming pass: keep frames inside the kept segments and renumber them. (Splitting the
-    # input into a trim per segment makes ffmpeg buffer decoded 1080p frames for every branch.)
-    keep = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in segments)
-    parts = [f"[0:v]fps=30,select='{keep}',setpts=N/30/TB[v]"]
+    (out_dir / "frames.txt").write_text(frame_list(frames, segments, length), encoding="utf-8")
     video = out_dir / "claimmend-demo.mp4"
     subprocess.run(
         [
             "ffmpeg", "-y", "-loglevel", "error",
-            "-i", str(out_dir / "capture.mkv"),
+            "-f", "concat", "-safe", "0", "-i", str(out_dir / "frames.txt"),
             "-i", str(out_dir / "narration.wav"),
             "-i", str(out_dir / "captions.srt"),
-            "-filter_complex", ";".join(parts),
-            "-map", "[v]", "-map", "1:a", "-map", "2:s",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
+            "-vf", f"fps={FPS},scale=1920:1080:flags=lanczos,format=yuv420p",
+            "-map", "0:v", "-map", "1:a", "-map", "2:s",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-r", str(FPS),
             "-c:a", "aac", "-b:a", "160k",
             "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
             "-metadata", "title=ClaimMend demo",

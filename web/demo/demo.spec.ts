@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { type CDPSession, expect, type Locator, type Page, test } from "@playwright/test";
 
-// The narrated demo: one morning of real work on the demo stack, recorded by ffmpeg (demo/README.md).
+// The narrated demo: one morning of real work on the demo stack (demo/README.md). Chromium streams
+// the page as timestamped frames (the DevTools screencast); demo/assemble.py turns them into video.
 // Three fresh claims come from the simulated HIS (simulator/demo_visit.py) and are read by the
 // configured local model; everything else is the seeded demo clinic. Narration paces the steps:
 // each scene speaks while its actions run, and long waits are marked as cuts for demo/assemble.py.
@@ -13,6 +14,8 @@ type Narration = { scenes: Record<string, { title: string; sentences: Sentence[]
 const NARRATION: Narration = JSON.parse(readFileSync(process.env.DEMO_NARRATION ?? "../demo/voice/narration.json", "utf8"));
 const TIMELINE = process.env.DEMO_TIMELINE ?? "../demo/out/timeline.json";
 const DEBUG = TIMELINE.replace(/timeline\.json$/, "cases.json");
+const FRAMES = TIMELINE.replace(/timeline\.json$/, "frames");
+const frames: { file: string; t: number }[] = [];
 const VISIT = (process.env.DEMO_VISIT ?? "python -m simulator.demo_visit").split(" ");
 const PASSWORD = process.env.CLAIMMEND_OWNER_PASSWORD ?? "demo-owner-password";
 
@@ -58,6 +61,20 @@ const OVERLAY = `
 })();`;
 
 let page: Page;
+
+/** Save every frame Chromium paints, with the time it was painted (epoch ms). */
+async function record(): Promise<CDPSession> {
+  mkdirSync(FRAMES, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on("Page.screencastFrame", (f) => {
+    const file = `${String(frames.length).padStart(6, "0")}.jpg`;
+    writeFileSync(`${FRAMES}/${file}`, Buffer.from(f.data, "base64"));
+    frames.push({ file, t: Math.round((f.metadata.timestamp ?? Date.now() / 1000) * 1000) });
+    cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 90, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
+  return cdp;
+}
 
 async function caption(title: string, text: string): Promise<void> {
   await page.evaluate(([a, b]) => (window as any).__demo?.caption(a, b), [title, text]);
@@ -166,7 +183,7 @@ async function saveCases(claims: string[], label: string): Promise<void> {
 }
 
 test.afterEach(async () => {
-  writeFileSync(TIMELINE, JSON.stringify({ t0_epoch_ms: t0, sentences, cuts, end: since() }, null, 1));
+  writeFileSync(TIMELINE, JSON.stringify({ t0_epoch_ms: t0, sentences, cuts, end: since(), frames }, null, 1));
 });
 
 test("a morning at a family clinic", async ({ page: p }) => {
@@ -174,6 +191,7 @@ test("a morning at a family clinic", async ({ page: p }) => {
   await page.addInitScript(OVERLAY);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  const screencast = await record();
   await sleep(800);
   const fresh = visit("new") as { kind: string; claim: string; encounter: string }[];
   const [query, quote, raise] = ["query", "quote", "raise"].map((k) => fresh.find((c) => c.kind === k)!);
@@ -333,4 +351,5 @@ test("a morning at a family clinic", async ({ page: p }) => {
   });
   await caption("", "");
   await sleep(1500);
+  await screencast.send("Page.stopScreencast");
 });
