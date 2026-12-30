@@ -152,20 +152,27 @@ def _keep(
     reading.found[item.element] = item
 
 
+MAX_QUOTE_CHARS = 400  # longer than any claim text field (250); quotes are clipped after checking
+
+
 def _schema(needed: list[str]) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
             "elements": {
                 "type": "array",
+                # Bounded so a small model that starts repeating itself stops at a valid answer
+                # instead of running to the token limit: one entry per element, short quotes.
+                "maxItems": len(needed),
                 "items": {
                     "type": "object",
                     "properties": {
                         "element": {"type": "string", "enum": needed},
-                        "quote": {"type": "string"},
+                        "quote": {"type": "string", "maxLength": MAX_QUOTE_CHARS},
                         "value": {"type": ["number", "null"]},
                     },
                     "required": ["element", "quote", "value"],
+                    "additionalProperties": False,
                 },
             }
         },

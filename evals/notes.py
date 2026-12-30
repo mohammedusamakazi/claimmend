@@ -155,7 +155,7 @@ def evaluate_notes(
         report.latency_ms = [c.latency_ms for c in router.calls]
         reasons: dict[str, int] = defaultdict(int)
         for call in router.calls:
-            if not call.ok:
+            if call.ok is False:
                 reasons[_reason(call.error or "")] += 1
         report.failure_reasons = dict(reasons)
     return report

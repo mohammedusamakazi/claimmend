@@ -118,6 +118,7 @@ class ModelRouter:
             call.latency_ms = int((time.monotonic() - started) * 1000)  # time spent before failing
             self._record(call)
             raise
+        call.ok = True  # set here too: the column default applies only when the call is stored
         call.input_tokens, call.output_tokens = result.input_tokens, result.output_tokens
         call.latency_ms = result.latency_ms
         self._record(call)

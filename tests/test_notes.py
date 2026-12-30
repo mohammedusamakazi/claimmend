@@ -289,3 +289,20 @@ def test_ollama_answer_cut_off_is_an_error() -> None:
     )
     with pytest.raises(ModelError, match="cut off"):
         provider.generate_json(ModelRequest(purpose="read_note", system="s", prompt="p", schema={}), "m")
+
+
+def test_model_answer_schema_is_bounded() -> None:
+    from claimmend.notes.reader import MAX_QUOTE_CHARS, _schema
+
+    schema = _schema(["chief-complaint", "treatment-plan"])["properties"]["elements"]
+    assert schema["maxItems"] == 2
+    assert schema["items"]["properties"]["quote"]["maxLength"] == MAX_QUOTE_CHARS
+
+
+def test_successful_calls_are_marked_ok_without_a_database() -> None:
+    from claimmend.ai import ModelRequest, ModelRouter
+    from tests.conftest import FakeProvider
+
+    router = ModelRouter(FakeProvider([{}]), "m")
+    router.generate(ModelRequest(purpose="read_note", system="s", prompt="p", schema={}))
+    assert router.calls[0].ok is True
