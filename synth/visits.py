@@ -169,6 +169,7 @@ def make_visit(
             category="investigation-result",
             code=investigation,
             code_system=s.INVESTIGATION_RESULT,
+            attachment_title="investigation-results.pdf" if investigation == "IRA" else None,
         )
     )
 

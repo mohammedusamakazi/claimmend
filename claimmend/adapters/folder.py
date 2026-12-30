@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 
 from claimmend.adapters.base import AdapterError, Inbound, InboundKind, Json
+from claimmend.keys import fit
 from claimmend.notes.pdf import pdf_pages
 
 _FOLDERS: dict[str, InboundKind] = {
@@ -84,12 +85,12 @@ class FolderAdapter:
         tagged = dict(bundle)
         meta = dict(tagged.get("meta", {}))
         meta["tag"] = [t for t in meta.get("tag", []) if t.get("system") != KEY_TAG] + [
-            {"system": KEY_TAG, "code": idempotency_key[:64]}
+            {"system": KEY_TAG, "code": fit(idempotency_key, 64)}
         ]
         tagged["meta"] = meta
         if target.exists():
             current = json.loads(target.read_text(encoding="utf-8"))
-            if any(t.get("code") == idempotency_key[:64] for t in current.get("meta", {}).get("tag", [])):
+            if any(t.get("code") == fit(idempotency_key, 64) for t in current.get("meta", {}).get("tag", [])):
                 return str(target)
         temporary = target.with_suffix(".json.part")
         temporary.write_text(json.dumps(tagged, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -56,6 +56,12 @@ def _supporting(info: SupportingInfo, timing: str) -> Json:
         entry["code"] = code
     elif info.category == "investigation-result":
         entry["code"] = _coding(s.INVESTIGATION_RESULT, info.code or "INP")
+        if info.code == "IRA":  # results available: NPHIES rule BV-00846 requires the report itself
+            entry["valueAttachment"] = {
+                "contentType": "application/pdf",
+                "title": info.attachment_title or "investigation-results.pdf",
+                "creation": timing[:10],
+            }
     elif info.category == "attachment":
         entry["valueAttachment"] = {
             "contentType": "application/pdf",
@@ -185,7 +191,14 @@ def _patient(claim: Claim) -> Json:
             }
         ],
         "active": True,
-        "name": [{"use": "official", "family": p.family, "given": list(p.given)}],
+        "name": [
+            {
+                "use": "official",
+                "text": " ".join([*p.given, p.family]),
+                "family": p.family,
+                "given": list(p.given),
+            }
+        ],
         "gender": p.gender,
         "_gender": {
             "extension": [
@@ -300,7 +313,14 @@ def _practitioner(claim: Claim) -> Json:
             }
         ],
         "active": True,
-        "name": [{"use": "official", "family": p.family, "given": list(p.given)}],
+        "name": [
+            {
+                "use": "official",
+                "text": " ".join([*p.given, p.family]),
+                "family": p.family,
+                "given": list(p.given),
+            }
+        ],
     }
 
 
