@@ -35,6 +35,14 @@ def _put(session: Session, key: str, value: dict[str, Any]) -> None:
     session.flush()
 
 
+def setting(session: Session, key: str) -> dict[str, Any] | None:
+    return _get(session, key)
+
+
+def put_setting(session: Session, key: str, value: dict[str, Any]) -> None:
+    _put(session, key, value)
+
+
 def now(session: Session) -> datetime:
     """Current time in UTC. In demo mode an offset lets the simulator play a month in minutes."""
     current = datetime.now(UTC)

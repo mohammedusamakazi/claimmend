@@ -10,21 +10,20 @@ and fixes from the doctor's note on top.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 
-from claimmend import audit
+from claimmend import audit, runtime
 from claimmend.adapters.base import AdapterError, Inbound
 from claimmend.claims import Claim, PastService, PriorAuthorization
 from claimmend.domain.actions import ApplyClaimFix, MarkReady
 from claimmend.domain.cases import CaseEvent, CaseState
-from claimmend.executor import apply_event
+from claimmend.executor import apply_event, supersede_stale
 from claimmend.fhir.parse import BundleError, parse_claim
+from claimmend.keys import bundle_version
 from claimmend.models import ClaimCase, Draft, Finding, LearnedRule, PriorAuth, Proposal
 from claimmend.notes.reader import review_note
 from claimmend.payers import check_claim
@@ -54,11 +53,6 @@ class IntakeError(ValueError):
 
 def _packs(svc: Services) -> list[RulePack]:
     return [load_pack(name) for name in svc.profile.rule_packs]
-
-
-def bundle_version(bundle: dict[str, Any]) -> str:
-    raw = json.dumps(bundle, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------- intake
@@ -316,12 +310,13 @@ def _auths(svc: Services, case: ClaimCase) -> list[PriorAuthorization]:
 
 
 def learned_params(svc: Services, payer_license: str) -> dict[str, dict[str, Any]]:
+    """The owner-approved version of each learned rule, even while a wider version awaits a decision."""
     rows = svc.session.execute(
         select(LearnedRule).where(
-            LearnedRule.payer_license == payer_license, LearnedRule.status == "approved"
+            LearnedRule.payer_license == payer_license, LearnedRule.approved_definition.is_not(None)
         )
     ).scalars()
-    return {r.rule_id: dict(r.definition.get("params", {})) for r in rows}
+    return {r.rule_id: dict((r.approved_definition or {}).get("params", {})) for r in rows}
 
 
 def run_checks(
@@ -403,6 +398,7 @@ def check_case(svc: Services, case: ClaimCase) -> list[Finding]:
     )
     apply_event(svc, case, CaseEvent.CHECKED, "system")
 
+    supersede_stale(svc, case)  # changes proposed on an older version of the claim are replaced
     version = bundle_version(case.bundle)
     for hit in hits:
         if hit.fix is None:
@@ -456,9 +452,17 @@ def _propose_ready(svc: Services, case: ClaimCase, version: str) -> None:
 
 
 def poll_his(svc: Services) -> dict[str, int]:
-    """Read what the HIS exported since the last poll. Each item commits or rolls back on its own."""
+    """Read what the HIS exported since the last poll.
+
+    Each item is stored and committed on its own, and only then acknowledged (a file moves to
+    `.done/`), so a failure later in the batch never loses an item that was already acknowledged.
+    """
     if svc.his is None:
         raise IntakeError("no HIS adapter configured")
+    cursor_key = f"his_cursor:{svc.his.name}"
+    if hasattr(svc.his, "cursor"):
+        stored = runtime.setting(svc.session, cursor_key)
+        svc.his.cursor = stored.get("value") if stored else None
     try:
         items = svc.his.fetch()
     except AdapterError as exc:
@@ -468,7 +472,7 @@ def poll_his(svc: Services) -> dict[str, int]:
         try:
             with svc.session.begin_nested():
                 result = ingest(svc, item)
-        except (IntakeError, ValueError) as exc:
+        except Exception as exc:  # one bad item never stops the rest; it is recorded and kept
             failed += 1
             audit.record(
                 svc.session,
@@ -476,15 +480,20 @@ def poll_his(svc: Services) -> dict[str, int]:
                 event="intake_failed",
                 entity="his_item",
                 entity_id=item.key,
-                data={"error": str(exc)[:300]},
+                data={"error": f"{type(exc).__name__}: {str(exc)[:300]}"},
                 now=svc.now,
             )
+            svc.session.commit()
             continue
         if result is None and item.kind == "note":
             waiting += 1  # its claim has not arrived yet; read again next time
             continue
+        svc.session.commit()  # stored for good before the source is acknowledged
         svc.his.ack(item)
         done += 1
+    if hasattr(svc.his, "next_cursor"):
+        runtime.put_setting(svc.session, cursor_key, {"value": svc.his.next_cursor()})
+        svc.session.commit()
     return {"read": len(items), "processed": done, "waiting": waiting, "failed": failed}
 
 

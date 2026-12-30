@@ -8,6 +8,8 @@ always maps to the same stored value and different keys stay different.
 from __future__ import annotations
 
 import hashlib
+import json
+from typing import Any
 
 
 def fit(key: str, limit: int) -> str:
@@ -15,3 +17,9 @@ def fit(key: str, limit: int) -> str:
         return key
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
     return f"{key[: limit - len(digest) - 1]}~{digest}"
+
+
+def bundle_version(bundle: dict[str, Any]) -> str:
+    """A short fingerprint of a claim bundle: changes whenever any part of the claim changes."""
+    raw = json.dumps(bundle, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]

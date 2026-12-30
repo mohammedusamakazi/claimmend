@@ -173,7 +173,7 @@ ports, SSM access).
 ## 3. Components
 | Component | Responsibility | Code |
 |---|---|---|
-| HIS adapters | Read claims, notes, authorizations and responses; write drafts back idempotently. Three kinds: FHIR REST (`_lastUpdated` watermark, conditional create), watched folder of bundles, CSV + PDF exports | `claimmend/adapters/` |
+| HIS adapters | Read claims, notes, authorizations and responses; write drafts back idempotently. Three kinds: FHIR REST (read position from the HIS's own `meta.lastUpdated`, stored in the database; conditional create), watched folder of bundles, CSV + PDF exports | `claimmend/adapters/` |
 | FHIR layer | Pydantic models for the NPHIES subset used; bundle builders and parsers; raw bundles kept | `claimmend/fhir/` |
 | Payer allow-list | Checked first; unlisted payers are skipped with identifiers only | `claimmend/payers.py` |
 | Rule engine | Runs YAML rule packs; each rule names an official rejection reason and may carry a typed fix | `claimmend/rules/` |
@@ -181,10 +181,10 @@ ports, SSM access).
 | Intake | Ingests, runs checks, proposes fixes and doctor queries, moves the case | `claimmend/intake.py` |
 | Triage | Routes each rejected line by its reason code, drafts fixes and appeals, sets deadlines, learns insurer rules | `claimmend/triage.py`, `config/playbooks/sa.yaml` |
 | Policy engine | Decides allow, approve, defer, shadow or deny for each typed action | `claimmend/domain/policy.py` |
-| Proposals, approvals, executor | Idempotent proposals, role and two-person approval, one-time execution | `claimmend/proposals.py`, `approvals.py`, `executor.py` |
+| Proposals, approvals, executor | Idempotent proposals tied to the claim version, role and two-person approval under a row lock, policy checked again at execution, one-time execution | `claimmend/proposals.py`, `approvals.py`, `executor.py` |
 | Channels | Doctor queries in-app, by e-mail or WhatsApp, within limits and quiet hours | `claimmend/channels.py` |
 | Model router | Calls Ollama with a JSON schema, a compute cap and a record of every call | `claimmend/ai.py` |
-| Audit | Hash-chained, append-only log with masked personal fields | `claimmend/audit.py`, `privacy.py` |
+| Audit | Hash-chained log with masked personal fields. Rows are written with the change and sealed (numbered and chained) right after commit, so no lock is held during slow work; a database trigger refuses changes to sealed rows and deletions | `claimmend/audit.py`, `privacy.py` |
 | Reports | First-pass acceptance, rejections by reason, insurer and doctor, time saved | `claimmend/reports.py` |
 | Worker and jobs | Polling loop, job queue with dedupe and retries | `claimmend/worker.py`, `jobs.py` |
 | Review app | Queues, case detail, approvals, reports, learned rules, skipped payers, settings | `web/` |
@@ -335,26 +335,38 @@ flowchart TB
   R{"Raises the claim value?"}:::gate
   A1["One approver<br/>coder for code changes"]:::stop
   A2["Two approvers<br/>one must be the owner"]:::stop
+  E{"Checked again at execution<br/>payer, kill switch, case state,<br/>claim version, quiet hours, daily cap"}:::gate
   X["Executor<br/>runs once, writes audit entry"]:::core
+  W["Waits, then runs<br/>without asking again"]:::stop
   N["Denied, recorded"]:::stop
 
   P --> K -- yes --> N
   K -- no --> G -- no --> N
   G -- yes --> T -- "shadow" --> N
-  T -- "act within limits" --> X
+  T -- "act within limits" --> E
   T -- "suggest" --> R
-  R -- no --> A1 --> X
-  R -- yes --> A2 --> X
+  R -- no --> A1 --> E
+  R -- yes --> A2 --> E
+  E -- "holds" --> X
+  E -- "not now" --> W
+  E -- "no longer" --> N
 ```
 <!-- /diagram -->
 
 | Tier | Actions | Rule |
 |---|---|---|
 | Internal | `draft_information_message`, `draft_appeal`, `escalate` | Allowed; nothing leaves the system |
-| Act, low risk | `send_doctor_query`, `attach_existing_document`, `schedule_recheck` | Allowed when the action's autonomy permits, within limits |
-| Needs approval | `apply_claim_fix`, `mark_ready`, `write_off` | Always a person; the coder for code changes; capped at suggest in code |
+| Act, low risk | `send_doctor_query`, `schedule_recheck` | Allowed when the action's autonomy permits, within limits |
+| Needs approval | `apply_claim_fix`, `attach_existing_document`, `mark_ready`, `write_off` | Every claim change: always a person; the coder for code changes; capped at suggest in code (a test checks every claim change) |
 | Needs two people | `apply_claim_fix` that raises the claim value | Two different people, one of them the owner |
 | Never | Submit to NPHIES, contact patients or insurers, change dates of service or identity, delete records | Not exposed as actions |
+
+An approval answers "should this happen?"; it does not suspend the rules. When an approved proposal is
+about to run, the policy is checked again: if the payer left the allow-list, the kill switch is on,
+the case moved on, the owner lowered autonomy to shadow, or the claim changed since the proposal was
+computed, it is refused and recorded. A doctor query that falls in quiet hours, a clinic session or
+over the day's cap waits and runs later without asking again. Proposals are locked while decided and
+executed, so two people approving at once never execute twice or leave a two-person approval stuck.
 
 ## 8. Claim case states
 <!-- diagram: case-states -->
@@ -439,6 +451,7 @@ erDiagram
     decimal value_delta
     string status
     string idempotency_key UK
+    string bundle_version "claim version it was computed on"
   }
   APPROVALS {
     int id PK
@@ -469,6 +482,7 @@ erDiagram
     string actor
     string event
     json data "masked"
+    int seq UK "set when sealed"
     string prev_hash
     string hash UK
   }
@@ -481,7 +495,8 @@ erDiagram
 <!-- /diagram -->
 
 Also: `settings` (kill switch, autonomy, demo clock), `doctors`, `prior_auths`, `model_calls` (model,
-prompt hash, compute time), `jobs` (queued work with a dedupe key). Schema changes go through Alembic
+prompt hash, compute time), `jobs` (queued work with a dedupe key and a lease: a job whose worker
+stopped is taken again after 30 minutes). Schema changes go through Alembic
 (`migrations/`); CI runs upgrade, downgrade and upgrade again on PostgreSQL.
 
 ## 10. Interfaces

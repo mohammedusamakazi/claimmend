@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +37,11 @@ class FhirRestAdapter:
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self._client = client or httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=30)
-        self._since: str | None = None
+        # Read position: the HIS's own `meta.lastUpdated`, stored in the database by the poll so it
+        # survives restarts. Server time, not ours, so clock skew cannot skip anything.
+        self.cursor: str | None = None
+        self._unacked: dict[str, str] = {}  # key -> lastUpdated of items fetched and not yet acknowledged
+        self._latest: str | None = None
         self.staging = staging
         self.note_types = note_types  # document type codes that are visit notes; empty = all
 
@@ -52,8 +55,9 @@ class FhirRestAdapter:
 
     def _search(self, kind: str) -> list[Json]:
         params = {"_count": "100", "_sort": "_lastUpdated"}
-        if self._since:
-            params["_lastUpdated"] = f"gt{self._since}"
+        if self.cursor:
+            # `ge`, not `gt`: items updated in the same instant are read again (intake is idempotent).
+            params["_lastUpdated"] = f"ge{self.cursor}"
         page: Json | None = self._get(f"/{kind}", params)
         found: list[Json] = []
         while page:
@@ -108,17 +112,28 @@ class FhirRestAdapter:
             ],
         }
 
+    def _seen(self, resource: Json, wanted: bool) -> None:
+        updated = resource.get("meta", {}).get("lastUpdated")
+        if not updated:
+            return
+        self._latest = max(self._latest or updated, updated)
+        if wanted:
+            self._unacked[f"{resource['resourceType']}/{resource['id']}"] = updated
+
     def fetch(self) -> list[Inbound]:
-        started = datetime.now(UTC).isoformat()
+        self._unacked, self._latest = {}, None
         items: list[Inbound] = []
         for claim in self._search("Claim"):
-            if any(t.get("system") == DRAFT_TAG for t in claim.get("meta", {}).get("tag", [])):
+            ours = any(t.get("system") == DRAFT_TAG for t in claim.get("meta", {}).get("tag", []))
+            self._seen(claim, wanted=not ours)
+            if ours:
                 continue  # our own drafts
             event = "priorauth-request" if claim.get("use") == "preauthorization" else "claim-request"
             items.append(
                 Inbound(kind="claim", key=f"Claim/{claim['id']}", bundle=self._assemble(claim, event))
             )
         for response in self._search("ClaimResponse"):
+            self._seen(response, wanted=True)
             items.append(
                 Inbound(
                     kind="response",
@@ -127,10 +142,18 @@ class FhirRestAdapter:
                 )
             )
         for document in self._search("DocumentReference"):
-            if self._is_visit_note(document):
+            note = self._is_visit_note(document)
+            self._seen(document, wanted=note)
+            if note:
                 items.append(self._note(document))
-        self._since = started
         return items
+
+    def next_cursor(self) -> str | None:
+        """Where the next read starts: the oldest item not yet stored (a note waiting for its claim,
+        an item that failed), else the newest item seen, else where this read started."""
+        if self._unacked:
+            return min(self._unacked.values())
+        return self._latest or self.cursor
 
     def _is_visit_note(self, document: Json) -> bool:
         """Lab reports and letters on the same encounter must not replace the doctor's note."""
@@ -165,7 +188,8 @@ class FhirRestAdapter:
         )
 
     def ack(self, item: Inbound) -> None:
-        """Nothing to move: the `_lastUpdated` watermark keeps reads incremental."""
+        """Stored: the read position may move past this item."""
+        self._unacked.pop(item.key, None)
 
     def write_draft(self, claim_identifier: str, bundle: Json, idempotency_key: str) -> str:
         claim = next(e["resource"] for e in bundle["entry"] if e["resource"]["resourceType"] == "Claim")

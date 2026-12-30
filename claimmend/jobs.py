@@ -18,6 +18,7 @@ from claimmend.keys import fit
 from claimmend.models import Job
 
 MAX_ATTEMPTS = 5
+LEASE = timedelta(minutes=30)  # a running job not finished by then is taken again (its worker died)
 
 
 def enqueue(
@@ -37,10 +38,14 @@ def enqueue(
 
 
 def claim(session: Session, now: datetime, limit: int = 5) -> list[Job]:
+    """Due jobs, plus running jobs whose lease ran out (the worker that took them stopped)."""
     jobs = list(
         session.execute(
             select(Job)
-            .where(Job.status == "queued", Job.run_at <= now)
+            .where(
+                ((Job.status == "queued") & (Job.run_at <= now))
+                | ((Job.status == "running") & (Job.locked_until < now))
+            )
             .order_by(Job.run_at, Job.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
@@ -49,6 +54,7 @@ def claim(session: Session, now: datetime, limit: int = 5) -> list[Job]:
     for job in jobs:
         job.status = "running"
         job.attempts += 1
+        job.locked_until = now + LEASE
     session.flush()
     return jobs
 
@@ -56,11 +62,13 @@ def claim(session: Session, now: datetime, limit: int = 5) -> list[Job]:
 def complete(job: Job) -> None:
     job.status = "done"
     job.last_error = None
+    job.locked_until = None
 
 
 def fail(job: Job, error: str, now: datetime) -> bool:
     """Record a failure. Returns True if the job will be retried."""
     job.last_error = error[:2000]
+    job.locked_until = None
     if job.attempts >= MAX_ATTEMPTS:
         job.status = "failed"
         return False

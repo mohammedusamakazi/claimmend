@@ -43,7 +43,7 @@ flowchart TB
 ## Data
 | Technology | Version | Used for | Why this | Not chosen |
 |---|---|---|---|---|
-| PostgreSQL | 17.12 | Cases, findings, proposals, approvals, rules, messages, jobs, audit chain | One store to back up; advisory lock keeps the audit chain linear | A queue or cache service: a clinic's volume does not need one |
+| PostgreSQL | 17.12 | Cases, findings, proposals, approvals, rules, messages, jobs, audit chain | One store to back up; a short advisory lock while sealing keeps the audit chain linear; a trigger keeps it append-only | A queue or cache service: a clinic's volume does not need one |
 | SQLite | (Python standard library) | Unit tests and evals in memory | Fast, no service | Mocks of the database |
 
 ## Standards

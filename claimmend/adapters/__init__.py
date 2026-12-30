@@ -5,17 +5,24 @@ from __future__ import annotations
 from claimmend.adapters.base import HisAdapter
 from claimmend.config import Settings
 
+# One FHIR client per process and endpoint: its HTTP connections are reused, never leaked.
+_FHIR: dict[tuple[str, str], HisAdapter] = {}
+
 
 def build_adapter(settings: Settings) -> HisAdapter:
     if settings.his_mode == "fhir":
         from claimmend.adapters.fhir_rest import FhirRestAdapter
 
-        return FhirRestAdapter(
-            settings.his_fhir_url,
-            settings.his_fhir_token.get_secret_value(),
-            settings.his_staging,
-            note_types=frozenset(settings.his_note_types),
-        )
+        token = settings.his_fhir_token.get_secret_value()
+        key = (settings.his_fhir_url, token)
+        if key not in _FHIR:
+            _FHIR[key] = FhirRestAdapter(
+                settings.his_fhir_url,
+                token,
+                settings.his_staging,
+                note_types=frozenset(settings.his_note_types),
+            )
+        return _FHIR[key]
     if settings.his_mode == "csv":
         from claimmend.adapters.csv_pdf import CsvPdfAdapter
 

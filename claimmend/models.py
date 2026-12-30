@@ -159,6 +159,7 @@ class Message(Base):
     direction: Mapped[str] = mapped_column(String(3))  # in | out
     channel: Mapped[str] = mapped_column(String(16))  # inapp | whatsapp | email
     external_id: Mapped[str | None] = mapped_column(String(128), unique=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True)  # the proposal's key
     body: Mapped[str] = mapped_column(Text, default="")
     template: Mapped[str | None] = mapped_column(String(64))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -186,7 +187,8 @@ class LearnedRule(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     payer_license: Mapped[str] = mapped_column(String(32))
     rule_id: Mapped[str] = mapped_column(String(64))
-    definition: Mapped[dict[str, Any]] = mapped_column(JSON)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON)  # the latest proposed version
+    approved_definition: Mapped[dict[str, Any] | None] = mapped_column(JSON)  # what checks apply now
     evidence_cases: Mapped[list[Any]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="proposed")  # proposed | approved | rejected
     version: Mapped[int] = mapped_column(Integer, default=1)
@@ -211,6 +213,8 @@ class Proposal(Base):
     status: Mapped[str] = mapped_column(String(16), index=True)
     # pending | approved | rejected | executed | failed | shadowed | denied | deferred
     idempotency_key: Mapped[str] = mapped_column(String(80), unique=True)
+    # The claim version a claim change was computed on; executing it on another version is refused.
+    bundle_version: Mapped[str | None] = mapped_column(String(16))
     retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     staff_verdict: Mapped[str | None] = mapped_column(String(16))  # agree | disagree | critical
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -261,6 +265,7 @@ class Job(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     last_error: Mapped[str | None] = mapped_column(Text)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # lease while running
     dedupe_key: Mapped[str | None] = mapped_column(String(128), unique=True)
     created_at: Mapped[datetime] = _now()
 
@@ -276,5 +281,7 @@ class AuditEntry(Base):
     entity: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[str] = mapped_column(String(64))
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
-    prev_hash: Mapped[str] = mapped_column(String(64))
-    hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # Set by audit.seal right after the writing transaction commits.
+    seq: Mapped[int | None] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), unique=True)
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    hash: Mapped[str | None] = mapped_column(String(64), unique=True)
