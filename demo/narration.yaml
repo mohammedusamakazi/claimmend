@@ -1,0 +1,160 @@
+# Narration for the recorded demo (demo/README.md). One entry per scene, in the order web/demo/demo.spec.ts
+# plays them. `title` is the on-screen step label; `text` is spoken and shown as captions, one
+# sentence at a time. Every statement must be true of what is on screen or in the docs.
+
+voice: af_heart   # Kokoro voice (American English, female)
+speed: 1.0
+# Spoken forms for words a speech model would misread. Captions keep the written form.
+say:
+  ClaimMend: Claim Mend
+  NPHIES: N-fees
+  SE-1-8: S E 1 8
+  BE-1-6: B E 1 6
+  HIS: H I S
+
+scenes:
+  - id: intro
+    title: ClaimMend · a morning at a family clinic
+    text: >
+      This is ClaimMend, a claims assistant that runs on a clinic's own server.
+      In Saudi Arabia every insurance claim goes through NPHIES, and fifteen to twenty-five percent of claims are reported to come back rejected the first time.
+      Each rejection means rework, and money that arrives late or never.
+      ClaimMend checks every claim before it is sent, chases what is missing, and drafts the fix when an insurer says no.
+      A person approves every change.
+      Let's follow one morning of real work.
+
+  - id: signin
+    title: The billing clerk signs in
+    text: >
+      The billing clerk signs in.
+      ClaimMend works next to the clinic's own system, the HIS, and never sends anything to an insurer by itself.
+
+  - id: queue
+    title: The claims queue
+    text: >
+      The claims queue is the clerk's to-do list.
+      It shows what needs staff, what waits on a doctor, what is ready to send, and what came back rejected, with the reason code an insurer would use.
+
+  - id: read-his
+    title: Round 1 · three new claims arrive
+    text: >
+      Three of yesterday's visits have just been exported by the HIS, each with the doctor's note.
+      The clerk reads them in.
+      A rule pack checks each claim against NPHIES rejection codes, and a local AI model reads the doctors' free-text notes.
+      No patient data goes to a cloud service.
+
+  - id: read-done
+    title: Round 1 · checked before sending
+    text: >
+      A moment later, all three claims are checked, and none of them is safe to send as it is.
+      Let's take them one at a time.
+
+  - id: query-open
+    title: "Claim 1 · the note has no treatment plan"
+    text: >
+      The first visit was for a sore throat.
+      The insurer requires a treatment plan, and neither the claim nor the doctor's note has one.
+      Sent like this, it would be rejected with reason code SE-1-8.
+
+  - id: query-ask
+    title: "Claim 1 · ask the doctor"
+    text: >
+      Only the doctor can fix that, so ClaimMend proposes asking.
+      The message names the encounter and what is missing, never the patient.
+      The clerk approves, and the question goes to the doctor in the app.
+
+  - id: query-answered
+    title: "Claim 1 · the doctor answers"
+    text: >
+      Between patients, the doctor adds the plan to the note in the HIS.
+      The clerk reads the updated note in.
+
+  - id: query-fix
+    title: "Claim 1 · the answer goes onto the claim"
+    text: >
+      ClaimMend found the plan and proposes copying it onto the claim, quoting the doctor's own words.
+      Code checks that the quote really is in the note before anything is proposed.
+      The clerk approves the fix, then approves marking the claim ready.
+
+  - id: query-sent
+    title: "Claim 1 · sent complete"
+    text: >
+      The clerk sends it from the HIS as usual, and records that here.
+      A claim that would have been rejected went out complete.
+
+  - id: quote-open
+    title: "Claim 2 · the plan is in the note, not on the claim"
+    text: >
+      The second claim is different.
+      The doctor did write a plan, but it was never put on the claim.
+      The AI model found it in a paragraph with no headings: omeprazole for four weeks.
+      ClaimMend proposes adding it with the exact quote, so the clerk only has to check and approve.
+
+  - id: quote-approve
+    title: "Claim 2 · approved"
+    text: >
+      Approved.
+      The corrected claim is written back to the HIS as a draft, and the next step is to mark it ready.
+
+  - id: raise-open
+    title: "Claim 3 · billed fifty riyals under price"
+    text: >
+      The third claim has a billing error.
+      The consultation was billed fifty riyals below its price, so the amounts do not add up, and the insurer would reject it with BE-1-6.
+      ClaimMend proposes recalculating the line and the total.
+
+  - id: raise-first
+    title: "Claim 3 · one of two approvals"
+    text: >
+      This fix raises what the clinic claims, so one approval is not enough.
+      The clerk approves, and the claim now needs a second person, one of them the owner.
+
+  - id: owner
+    title: Round 2 · the owner's review
+    text: >
+      Later, the clinic owner signs in.
+
+  - id: owner-approve
+    title: "Claim 3 · second approval by the owner"
+    text: >
+      The owner sees everything waiting for a decision, including the claim that needs a second person, and approves it.
+      Raising a claim always takes two different people, and the server enforces it.
+
+  - id: rejection
+    title: Round 3 · when an insurer still says no
+    text: >
+      Not every rejection can be prevented: insurers have contract terms a clinic is never told about.
+      When a rejection comes back, ClaimMend reads the insurer's reason codes line by line and does the routine part.
+      It re-checks and proposes the fix, hands the case to staff, or drafts an appeal or a reply that the clerk edits and sends.
+
+  - id: learned
+    title: Learned insurer rules
+    text: >
+      When an insurer keeps rejecting the same thing, ClaimMend proposes a rule for that insurer, with the cases as evidence.
+      Nothing it learns changes the checks until the owner approves it.
+
+  - id: reports
+    title: The rejection X-ray
+    text: >
+      Reports show the rejection X-ray: which reasons cost the clinic most, which insurers and doctors they come from, and how many claims were accepted the first time.
+
+  - id: settings
+    title: The owner sets the limits
+    text: >
+      In settings, the owner decides how much ClaimMend may do alone.
+      Each kind of action is set to shadow, where it is only recorded; suggest, where a person approves; or act, within limits.
+      Changes to a claim can never be set to act.
+      And one switch stops everything.
+
+  - id: audit
+    title: Every step is on the record
+    text: >
+      Every step you saw is in an audit log chained with hashes.
+      The owner can check at any time that no entry was changed or removed.
+
+  - id: closing
+    title: ClaimMend · catch the rejection before the claim is sent
+    text: >
+      In a simulated month at two clinics, claims accepted the first time rose from sixty-eight to ninety-five percent.
+      Those numbers come from synthetic data with stated assumptions; a real clinic measures its own in shadow mode first.
+      ClaimMend runs on the clinic's server, with a local model, and a person approves every change.

@@ -18,6 +18,7 @@ web/playwright-report/
 
 # Generated data and run output (rebuilt from seeds in CI)
 evals/out/
+demo/out/
 data/
 
 # Terraform

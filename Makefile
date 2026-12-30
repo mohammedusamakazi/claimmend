@@ -3,7 +3,7 @@ include versions.env
 export
 
 COMPOSE = docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml
-PY_DIRS = claimmend synth simulator evals tests scripts migrations
+PY_DIRS = claimmend synth simulator evals tests scripts migrations demo
 
 .PHONY: help install demo demo-month up restart backup restore down logs lint typecheck test test-db fhir-tools \
         fhir-validate synth evals evals-rules web-test e2e helm-lint tf-validate diagrams diagrams-sync
