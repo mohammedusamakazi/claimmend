@@ -108,10 +108,12 @@ class ModelRouter:
             json.dumps([request.system, request.prompt, request.schema], sort_keys=True).encode()
         ).hexdigest()
         call = ModelCall(purpose=request.purpose, model=self.model, prompt_sha256=digest, created_at=self.now)
+        started = time.monotonic()
         try:
             result = self.provider.generate_json(request, self.model)
         except ModelError as exc:
             call.ok, call.error = False, str(exc)[:500]
+            call.latency_ms = int((time.monotonic() - started) * 1000)  # time spent before failing
             self._record(call)
             raise
         call.input_tokens, call.output_tokens = result.input_tokens, result.output_tokens

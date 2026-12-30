@@ -5,6 +5,8 @@ from __future__ import annotations
 import random
 from decimal import Decimal
 
+import pytest
+
 from claimmend.fhir.build import claim_bundle
 from claimmend.intake import ingest_claim
 from claimmend.models import Finding, Proposal
@@ -170,3 +172,26 @@ def test_doctor_loop_query_then_updated_note_then_fix(svc, visits, provider) -> 
     decide(svc, fix[0], user(svc, "bea"), approve=True)
     assert case.predicted_reasons == []
     assert any(p.status == "pending" for p in _proposals(svc, case, "mark_ready"))
+
+
+def test_notes_report_tolerates_calls_without_latency() -> None:
+    from evals.notes import NotesReport
+
+    report = NotesReport(latency_ms=[None, 1200, 800, None])
+    summary = report.as_dict()
+    assert summary["latency_ms_p50"] == 1200 and summary["latency_ms_p95"] == 1200
+
+
+def test_failed_model_call_records_time_spent() -> None:
+    from claimmend.ai import ModelError, ModelRequest, ModelRouter
+
+    class Failing:
+        name = "failing"
+
+        def generate_json(self, request: ModelRequest, model: str):  # noqa: ANN201
+            raise ModelError("timed out")
+
+    router = ModelRouter(Failing(), "m")
+    with pytest.raises(ModelError):
+        router.generate(ModelRequest(purpose="read_note", system="s", prompt="p", schema={}))
+    assert router.calls[0].ok is False and router.calls[0].latency_ms is not None

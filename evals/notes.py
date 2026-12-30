@@ -64,11 +64,11 @@ class NotesReport:
     dropped_implausible: int = 0
     model_calls: int = 0
     model_failures: int = 0
-    latency_ms: list[int] = field(default_factory=list)
+    latency_ms: list[int | None] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
-        latency = sorted(self.latency_ms)
+        latency = sorted(ms for ms in self.latency_ms if ms is not None)
         return {
             "scores": {k: v.as_dict() for k, v in sorted(self.scores.items())},
             **{f"f1_{k}": round(v.f1, 4) for k, v in self.scores.items()},
