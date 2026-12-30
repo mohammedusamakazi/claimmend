@@ -29,11 +29,23 @@ def session_scope() -> Iterator[Session]:
     try:
         yield session
         session.commit()
+        _seal(session)
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+
+
+def _seal(session: Session) -> None:
+    """Chain the audit rows just committed, in a short transaction of its own."""
+    from claimmend import audit
+
+    try:
+        if audit.seal(session):
+            session.commit()
+    except Exception:  # a later commit seals them; never fail the unit of work for this
+        session.rollback()
 
 
 def get_session() -> Iterator[Session]:

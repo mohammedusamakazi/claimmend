@@ -17,10 +17,12 @@ from claimmend.adapters.base import AdapterError
 from claimmend.channels import ChannelError
 from claimmend.domain import actions as a
 from claimmend.domain.cases import CaseEvent, CaseState, can, transition
+from claimmend.domain.policy import Outcome, at_execution
 from claimmend.fhir import systems as s
 from claimmend.fixes import AddAttachment, FixError, apply_fix, claim_total
+from claimmend.keys import bundle_version, fit
 from claimmend.models import Approval, ClaimCase, Doctor, Draft, Finding, Message, Proposal
-from claimmend.proposals import action_of
+from claimmend.proposals import _context, action_of
 from claimmend.services import Services
 
 
@@ -45,6 +47,8 @@ def apply_event(svc: Services, case: ClaimCase, event: CaseEvent, actor: str) ->
     new = transition(current, event)
     if new != current:
         case.state = new.value
+        if new in FINISHED:
+            _supersede_open(svc, case, f"case moved to {new.value}")
         if new is CaseState.CLOSED:
             case.closed_at = svc.now
         audit.record(
@@ -57,6 +61,36 @@ def apply_event(svc: Services, case: ClaimCase, event: CaseEvent, actor: str) ->
             now=svc.now,
         )
     return True
+
+
+# Once a case is here, open claim changes and doctor queries for it can never apply.
+# (Not "sent": a fix proposed before sending becomes the fix for the rejection if one comes back.)
+FINISHED = frozenset({CaseState.APPROVED, CaseState.CLOSED, CaseState.SKIPPED_PAYER})
+
+
+def _supersede_open(svc: Services, case: ClaimCase, reason: str) -> None:
+    for proposal in svc.session.execute(
+        select(Proposal).where(
+            Proposal.case_id == case.id,
+            Proposal.status.in_(["pending", "deferred"]),
+            Proposal.action_type.in_(sorted(a.CLAIM_CHANGES | a.OUTBOUND_ACTIONS)),
+        )
+    ).scalars():
+        proposal.status, proposal.result = "superseded", {"reason": reason}
+
+
+def supersede_stale(svc: Services, case: ClaimCase) -> None:
+    """Open claim changes computed on an older version of the claim are replaced, not executed."""
+    current = bundle_version(case.bundle)
+    for proposal in svc.session.execute(
+        select(Proposal).where(
+            Proposal.case_id == case.id,
+            Proposal.status.in_(["pending", "deferred"]),
+            Proposal.bundle_version.is_not(None),
+            Proposal.bundle_version != current,
+        )
+    ).scalars():
+        proposal.status, proposal.result = "superseded", {"reason": "the claim changed"}
 
 
 def _write_back(svc: Services, case: ClaimCase, key: str) -> str:
@@ -131,8 +165,10 @@ def _send_query(svc: Services, case: ClaimCase, action: a.SendDoctorQuery, key: 
     slots = {"encounter": case.encounter, "elements": ", ".join(names), "deadline": deadline}
     text = spec.render(language, slots)
     channel, to = _doctor_channel(svc, doctor)
-    existing = svc.session.execute(select(Message).where(Message.external_id == key)).scalar_one_or_none()
-    if existing is not None:
+    existing = svc.session.execute(
+        select(Message).where(Message.idempotency_key == fit(key, 80))
+    ).scalar_one_or_none()
+    if existing is not None:  # this proposal's message was already sent, on whatever channel
         return {"message_id": existing.external_id, "channel": existing.channel}
     provider_id = svc.channel(channel).send_template(
         to, spec.whatsapp_name, language, [slots.get(p, "") for p in spec.params], text
@@ -144,6 +180,7 @@ def _send_query(svc: Services, case: ClaimCase, action: a.SendDoctorQuery, key: 
             direction="out",
             channel=channel,
             external_id=key if channel == "inapp" else provider_id,
+            idempotency_key=fit(key, 80),
             body=text,
             template=action.template,
             created_at=svc.now,
@@ -222,21 +259,62 @@ def _run(svc: Services, proposal: Proposal, action: a.Action) -> dict[str, Any]:
     raise ExecutionError(f"no executor for {action.type}")
 
 
+def _lock(svc: Services, proposal: Proposal) -> Proposal:
+    """Serialise decisions and executions on one proposal (PostgreSQL row lock; no-op in SQLite)."""
+    locked = svc.session.execute(
+        select(Proposal)
+        .where(Proposal.id == proposal.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+    return locked
+
+
+def _refuse(svc: Services, proposal: Proposal, actor: str, status: str, reasons: list[str]) -> Proposal:
+    proposal.status, proposal.retry_at = status, None
+    proposal.result = {"refused": reasons}
+    audit.record(
+        svc.session,
+        actor=actor,
+        event="action_refused",
+        entity="proposal",
+        entity_id=proposal.id,
+        data={"action": proposal.action_type, "status": status, "reasons": reasons},
+        now=svc.now,
+    )
+    return proposal
+
+
 def execute(svc: Services, proposal: Proposal, actor: str) -> Proposal:
+    proposal = _lock(svc, proposal)
     if proposal.status == "executed":
         return proposal
     if proposal.status != "approved":
         raise ExecutionError(f"proposal {proposal.id} is {proposal.status}, not approved")
     action = action_of(proposal)
-    from claimmend import runtime
-
-    if runtime.kill_switch_on(svc.session) and action.type not in {
-        "escalate",
-        "draft_appeal",
-        "draft_information_message",
-    }:
-        proposal.status, proposal.result = "denied", {"error": "kill switch is on"}
+    case = svc.session.get(ClaimCase, action.case_id)
+    if (
+        proposal.bundle_version
+        and case is not None
+        and bundle_version(case.bundle) != proposal.bundle_version
+    ):
+        return _refuse(svc, proposal, actor, "superseded", ["the claim changed after this was proposed"])
+    decision = at_execution(action, _context(svc, action, case, proposal.confidence))
+    if decision.outcome is Outcome.DENY:
+        return _refuse(svc, proposal, actor, "denied", list(decision.reasons))
+    if decision.outcome is Outcome.DEFER:
+        proposal.retry_at = decision.retry_at  # stays approved; runs then without asking again
+        audit.record(
+            svc.session,
+            actor=actor,
+            event="action_deferred",
+            entity="proposal",
+            entity_id=proposal.id,
+            data={"reasons": list(decision.reasons), "retry_at": str(decision.retry_at)},
+            now=svc.now,
+        )
         return proposal
+    proposal.retry_at = None
     try:
         with svc.session.begin_nested():
             result = _run(svc, proposal, action)

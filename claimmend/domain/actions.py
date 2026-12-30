@@ -112,7 +112,7 @@ class ActionEnvelope(BaseModel):
 
 TIERS: dict[str, Tier] = {
     "send_doctor_query": Tier.LOW_RISK,
-    "attach_existing_document": Tier.LOW_RISK,
+    "attach_existing_document": Tier.APPROVAL,  # changes the claim: a person approves
     "schedule_recheck": Tier.LOW_RISK,
     "apply_claim_fix": Tier.APPROVAL,  # raised to TWO_PERSON by the policy when it adds money
     "mark_ready": Tier.APPROVAL,
@@ -127,7 +127,7 @@ CLAIM_CHANGES = frozenset({"apply_claim_fix", "attach_existing_document", "mark_
 # Highest autonomy level allowed per action in this version, whatever the clinic profile says.
 MAX_AUTONOMY: dict[str, Autonomy] = {
     "send_doctor_query": Autonomy.ACT,
-    "attach_existing_document": Autonomy.ACT,
+    "attach_existing_document": Autonomy.SUGGEST,
     "schedule_recheck": Autonomy.ACT,
     "apply_claim_fix": Autonomy.SUGGEST,
     "mark_ready": Autonomy.SUGGEST,

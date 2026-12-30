@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 
 from claimmend import audit, runtime
 from claimmend.domain.actions import (
+    CLAIM_CHANGES,
     Action,
     ActionEnvelope,
     ApplyClaimFix,
@@ -27,7 +28,7 @@ from claimmend.domain.actions import (
 from claimmend.domain.cases import CaseState
 from claimmend.domain.policy import Decision, Outcome, PolicyContext, evaluate
 from claimmend.fixes import SetSupportingText, SetVitalSign, apply_fix
-from claimmend.keys import fit
+from claimmend.keys import bundle_version, fit
 from claimmend.models import ClaimCase, Message, Proposal
 from claimmend.services import Services
 
@@ -123,6 +124,10 @@ def propose(
     confidence: float | None = None,
     actor: str = "system",
 ) -> Proposal:
+    case = svc.session.get(ClaimCase, action.case_id)
+    version = bundle_version(case.bundle) if case is not None and action.type in CLAIM_CHANGES else None
+    if version is not None:
+        key = f"{key}@{version}"  # a change is proposed again on every new version of the claim
     key = fit(key, IDEMPOTENCY_KEY_LENGTH)
     existing = svc.session.execute(
         select(Proposal).where(Proposal.idempotency_key == key)
@@ -130,7 +135,6 @@ def propose(
     if existing is not None:
         return existing
 
-    case = svc.session.get(ClaimCase, action.case_id)
     if isinstance(action, ApplyClaimFix) and case is not None:
         # The real value change, computed here, not taken from the proposer.
         _, delta = apply_fix(case.bundle, action.fix)
@@ -150,6 +154,7 @@ def propose(
         value_delta=action.value_delta if isinstance(action, ApplyClaimFix) else 0,
         status=_STATUS[decision.outcome],
         idempotency_key=key,
+        bundle_version=version,
         retry_at=decision.retry_at,
         created_at=svc.now,
     )
@@ -185,7 +190,21 @@ def action_of(proposal: Proposal) -> Action:
 
 
 def reevaluate_deferred(svc: Services) -> int:
-    """Deferred proposals whose time has come get a fresh policy decision."""
+    """Deferred proposals whose time has come get a fresh policy decision.
+
+    Approved proposals that execution deferred (quiet hours, daily cap) run now, without asking again.
+    """
+    from claimmend.executor import execute
+
+    waiting = (
+        svc.session.execute(
+            select(Proposal).where(Proposal.status == "approved", Proposal.retry_at <= svc.now)
+        )
+        .scalars()
+        .all()
+    )
+    for proposal in waiting:
+        execute(svc, proposal, actor="system")
     due = (
         svc.session.execute(
             select(Proposal).where(Proposal.status == "deferred", Proposal.retry_at <= svc.now)
@@ -213,10 +232,8 @@ def reevaluate_deferred(svc: Services) -> int:
             now=svc.now,
         )
         if decision.outcome is Outcome.ALLOW:
-            from claimmend.executor import execute
-
             execute(svc, proposal, actor="system")
-    return len(due)
+    return len(due) + len(waiting)
 
 
 def outbound_cooldown(svc: Services, doctor_license: str, hours: int = 20) -> bool:

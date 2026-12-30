@@ -42,6 +42,7 @@ erDiagram
     decimal value_delta
     string status
     string idempotency_key UK
+    string bundle_version "claim version it was computed on"
   }
   APPROVALS {
     int id PK
@@ -72,6 +73,7 @@ erDiagram
     string actor
     string event
     json data "masked"
+    int seq UK "set when sealed"
     string prev_hash
     string hash UK
   }

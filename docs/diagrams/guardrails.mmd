@@ -10,13 +10,18 @@ flowchart TB
   R{"Raises the claim value?"}:::gate
   A1["One approver<br/>coder for code changes"]:::stop
   A2["Two approvers<br/>one must be the owner"]:::stop
+  E{"Checked again at execution<br/>payer, kill switch, case state,<br/>claim version, quiet hours, daily cap"}:::gate
   X["Executor<br/>runs once, writes audit entry"]:::core
+  W["Waits, then runs<br/>without asking again"]:::stop
   N["Denied, recorded"]:::stop
 
   P --> K -- yes --> N
   K -- no --> G -- no --> N
   G -- yes --> T -- "shadow" --> N
-  T -- "act within limits" --> X
+  T -- "act within limits" --> E
   T -- "suggest" --> R
-  R -- no --> A1 --> X
-  R -- yes --> A2 --> X
+  R -- no --> A1 --> E
+  R -- yes --> A2 --> E
+  E -- "holds" --> X
+  E -- "not now" --> W
+  E -- "no longer" --> N

@@ -138,3 +138,43 @@ def evaluate(action: Action, ctx: PolicyContext) -> Decision:
     if reasons:
         return Decision(Outcome.APPROVE, tuple(reasons), approver_role=role, approvals_needed=1)
     return Decision(Outcome.ALLOW, ("low-risk action within limits at autonomy level 2",))
+
+
+def at_execution(action: Action, ctx: PolicyContext) -> Decision:
+    """The gate again, at the moment an approved proposal would take effect.
+
+    An approval answers "should this happen?"; it does not suspend the rules. Between approval and
+    execution the payer may leave the allow-list, the kill switch may be thrown, the case may move
+    on, the owner may lower autonomy to shadow, and a doctor query may fall in quiet hours or over
+    the day's cap. ALLOW means run now; DEFER means run at `retry_at` without asking again; DENY means
+    never.
+    """
+    tier = tier_of(action)
+    if not ctx.payer_allowed:
+        return Decision(Outcome.DENY, ("payer is not on the allow-list",))
+    if not ctx.grounded:
+        return Decision(Outcome.DENY, ("a quote the proposal relies on is not in the source",))
+    if tier is Tier.INTERNAL:
+        return Decision(Outcome.ALLOW, ("internal action",))
+    if ctx.kill_switch:
+        return Decision(Outcome.DENY, ("kill switch is on",))
+    if action.type in CLAIM_CHANGES | OUTBOUND_ACTIONS and ctx.case_state not in ACTIVE_STATES:
+        return Decision(Outcome.DENY, (f"case is {ctx.case_state}",))
+    if ctx.autonomy is Autonomy.SHADOW:
+        return Decision(Outcome.DENY, ("autonomy lowered to shadow after approval",))
+    if action.type in OUTBOUND_ACTIONS:
+        if not ctx.doctor_opted_in:
+            return Decision(Outcome.DENY, ("doctor has not agreed to receive queries on this channel",))
+        if ctx.queries_to_doctor_today >= ctx.max_queries_per_doctor:
+            tomorrow = datetime.combine(
+                ctx.now_local.date() + timedelta(days=1), time(8), tzinfo=ctx.now_local.tzinfo
+            )
+            return Decision(Outcome.DEFER, ("daily query limit for this doctor reached",), retry_at=tomorrow)
+        hour = ctx.now_local.hour
+        if _in_window(hour, ctx.quiet_hours) or any(_in_window(hour, s) for s in ctx.clinic_sessions):
+            return Decision(
+                Outcome.DEFER,
+                ("quiet hours or clinic session",),
+                retry_at=_next_free_time(ctx.now_local, ctx),
+            )
+    return Decision(Outcome.ALLOW, ("approved; limits hold now",))

@@ -322,8 +322,10 @@ def _upsert(
     if case_id in row.evidence_cases:
         return row.status
     params = merge(dict(row.definition.get("params", {})))
-    if row.status == "approved" and params != row.definition.get("params"):
-        row.status, row.version = "collecting", row.version + 1  # new evidence goes beyond what was approved
+    if row.status in {"approved", "rejected"} and params != row.definition.get("params"):
+        # New evidence goes beyond what was decided: propose the wider version to the owner. The
+        # approved version (approved_definition) keeps applying meanwhile.
+        row.status, row.version = "proposed", row.version + 1
     row.definition = {"params": params, "why": why}
     row.evidence_cases = [*row.evidence_cases, case_id]
     if row.status == "collecting" and len(row.evidence_cases) >= MIN_EVIDENCE:
@@ -418,7 +420,12 @@ def decide_learned(
 ) -> None:
     if rule.status != "proposed":
         raise TriageError(f"learned rule is {rule.status}, not proposed")
-    rule.status = "approved" if approve else "rejected"
+    if approve:
+        rule.status, rule.approved_definition = "approved", dict(rule.definition)
+    else:
+        # Rejecting a wider version keeps the earlier approved one; rejecting the first one ends it
+        # until new evidence widens it again.
+        rule.status = "approved" if rule.approved_definition else "rejected"
     rule.decided_by = decided_by
     audit.record(
         svc.session,

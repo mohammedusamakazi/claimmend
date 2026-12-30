@@ -30,6 +30,13 @@ def _check_role(proposal: Proposal, user: User) -> None:
 
 
 def decide(svc: Services, proposal: Proposal, user: User, approve: bool, comment: str = "") -> Proposal:
+    # Lock the row: two people approving at once must see each other's approval (PostgreSQL).
+    proposal = svc.session.execute(
+        select(Proposal)
+        .where(Proposal.id == proposal.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
     if proposal.status != "pending":
         raise ApprovalError(f"proposal is {proposal.status}, not pending")
     if user.role not in ROLE_RANK:
