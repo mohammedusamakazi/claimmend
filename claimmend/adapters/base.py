@@ -31,6 +31,9 @@ class Inbound:
 
 class HisAdapter(Protocol):
     name: str
+    # True when write_draft carries only the Claim resource: fixes to other resources (the Patient's
+    # occupation) must then be entered in the HIS by staff, and are never reported as written.
+    claim_only: bool
 
     def fetch(self) -> list[Inbound]:
         """New items since the last call. Items are acknowledged with `ack` once stored."""

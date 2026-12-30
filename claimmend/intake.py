@@ -25,7 +25,7 @@ from claimmend.domain.actions import ApplyClaimFix, MarkReady
 from claimmend.domain.cases import CaseEvent, CaseState
 from claimmend.executor import apply_event
 from claimmend.fhir.parse import BundleError, parse_claim
-from claimmend.models import ClaimCase, Finding, LearnedRule, PriorAuth, Proposal
+from claimmend.models import ClaimCase, Draft, Finding, LearnedRule, PriorAuth, Proposal
 from claimmend.notes.reader import review_note
 from claimmend.payers import check_claim
 from claimmend.proposals import propose
@@ -44,6 +44,8 @@ CHECKABLE = {
     CaseState.FIX_DRAFTED,
 }
 _REPLACEABLE = {CaseState.RECEIVED, CaseState.CHECKED, CaseState.WAITING_DOCTOR, CaseState.WAITING_STAFF}
+# States in which the first-submission deadline applies.
+BEFORE_SENDING = _REPLACEABLE | {CaseState.READY}
 
 
 class IntakeError(ValueError):
@@ -109,7 +111,7 @@ def ingest_claim(svc: Services, bundle: dict[str, Any], source: str = "") -> Cla
             use=claim.use,
             encounter=claim.encounter.identifier,
             patient_ref=claim.patient.id,
-            payer_license=claim.coverage.payer_license,
+            payer_license=payer.payer_license,  # the licence the allow-list matched (payor or insurer)
             doctor_license=claim.practitioner.license,
             service_date=claim.service_date(),
             state=CaseState.RECEIVED.value,
@@ -140,6 +142,7 @@ def ingest_claim(svc: Services, bundle: dict[str, Any], source: str = "") -> Cla
         case.original_bundle = bundle
         case.bundle = bundle
         case.total = claim.total
+        case.payer_license = payer.payer_license
         audit.record(
             svc.session,
             actor="system",
@@ -175,6 +178,7 @@ def _skip(svc: Services, case: ClaimCase | None, claim: Claim, reason: str, vers
         svc.session.add(case)
         svc.session.flush()
     if case.state != CaseState.SKIPPED_PAYER.value:
+        _forget_clinical_data(svc, case)
         case.skip_reason = reason
         if not apply_event(svc, case, CaseEvent.PAYER_NOT_LISTED, "system"):
             case.state = CaseState.SKIPPED_PAYER.value  # payer removed from the list later
@@ -195,20 +199,46 @@ def _skip(svc: Services, case: ClaimCase | None, claim: Claim, reason: str, vers
     return case
 
 
+def _forget_clinical_data(svc: Services, case: ClaimCase) -> None:
+    """A case whose payer left the allow-list keeps identifiers only, as if it had been skipped at intake."""
+    case.patient_ref, case.doctor_license = "", ""
+    case.original_bundle, case.bundle, case.note_text = {}, {}, None
+    case.total = Decimal("0")
+    for finding in case.findings:
+        if finding.status == "open":
+            finding.status = "dismissed"
+    for proposal in svc.session.execute(
+        select(Proposal).where(
+            Proposal.case_id == case.id, Proposal.status.in_(["pending", "deferred", "approved"])
+        )
+    ).scalars():
+        proposal.status = "cancelled"
+        proposal.result = {"reason": "payer removed from the allow-list"}
+    for draft in svc.session.execute(select(Draft).where(Draft.case_id == case.id)).scalars():
+        svc.session.delete(draft)
+
+
 def ingest_note(svc: Services, encounter: str, text: str) -> ClaimCase | None:
-    case = (
+    """Store the note on every case for the encounter (a prior authorization and its claim share one)."""
+    cases = (
         svc.session.execute(
             select(ClaimCase).where(ClaimCase.encounter == encounter).order_by(ClaimCase.id.desc())
         )
         .scalars()
-        .first()
+        .all()
     )
-    if case is None:
+    if not cases:
         return None  # the claim has not arrived yet; the adapter keeps the note and retries
+    for case in cases:
+        _store_note(svc, case, text)
+    return cases[0]
+
+
+def _store_note(svc: Services, case: ClaimCase, text: str) -> None:
     if case.state == CaseState.SKIPPED_PAYER.value:
-        return case  # never stored, never read
+        return  # never stored, never read
     if case.note_text == text:
-        return case
+        return
     case.note_text = text
     audit.record(
         svc.session,
@@ -223,7 +253,6 @@ def ingest_note(svc: Services, encounter: str, text: str) -> ClaimCase | None:
         apply_event(svc, case, CaseEvent.NOTE_UPDATED, "system")
     if case.state in {CaseState.CHECKED.value, CaseState.WAITING_STAFF.value}:
         check_case(svc, case)
-    return case
 
 
 def ingest_auth(svc: Services, auth: PriorAuthorization) -> None:
@@ -358,9 +387,11 @@ def check_case(svc: Services, case: ClaimCase) -> list[Finding]:
     blocking = [h for h in hits if h.severity == "block"]
     case.predicted_reasons = sorted({h.reason_code for h in blocking})
     case.checked_at = svc.now
-    overlay = svc.profile.overlay(case.payer_license)
-    deadline_day = case.service_date + timedelta(days=overlay.submission_days)
-    case.deadline_at = datetime.combine(deadline_day, time(0), tzinfo=UTC) - RIYADH
+    if CaseState(case.state) in BEFORE_SENDING:
+        # After a response the deadline is the resubmission deadline, set by triage; keep it.
+        overlay = svc.profile.overlay(case.payer_license)
+        deadline_day = case.service_date + timedelta(days=overlay.submission_days)
+        case.deadline_at = datetime.combine(deadline_day, time(0), tzinfo=UTC) - RIYADH
     audit.record(
         svc.session,
         actor="system",

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     his_staging: Path = Path("data/his/staging")  # where ClaimMend writes fixed drafts back
     his_fhir_url: str = ""
     his_fhir_token: SecretStr = SecretStr("")
+    # DocumentReference type codes read as visit notes in FHIR mode (LOINC: progress, note, consult,
+    # history and physical, procedure). Documents with no type are read too; others are ignored.
+    his_note_types: list[str] = ["11506-3", "34109-9", "11488-4", "34117-2", "28570-0"]
 
     # Doctor queries
     whatsapp_base_url: str = "https://graph.facebook.com"

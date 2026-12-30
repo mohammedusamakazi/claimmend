@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from claimmend.adapters.base import AdapterError, Inbound, Json
-from claimmend.adapters.folder import FolderAdapter
+from claimmend.adapters.folder import FolderAdapter, log
 from claimmend.claims import (
     Claim,
     Coverage,
@@ -290,27 +290,49 @@ class CsvPdfAdapter(FolderAdapter):
     def __init__(self, outbox: Path, staging: Path, config_dir: Path) -> None:
         super().__init__(outbox, staging)
         self.config_dir = config_dir
+        self._pending: dict[str, set[str]] = {}  # CSV file -> claim ids not yet acknowledged
 
     def fetch(self) -> list[Inbound]:
-        items: list[Inbound] = []
+        # Notes, responses and authorizations use the plain folder layout.
+        items = [i for i in super().fetch() if i.kind != "claim"]
+        self._pending = {}
         claims_dir = self.outbox / "claims"
         if claims_dir.is_dir():
             for path in sorted(claims_dir.glob("*.csv")):
-                grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
-                with path.open(encoding="utf-8-sig", newline="") as handle:
-                    for row in csv.DictReader(handle):
-                        grouped[row["claim_id"]].append(row)
-                for claim_id, rows in grouped.items():
-                    bundle = claim_bundle(rows_to_claim(rows))
-                    items.append(Inbound(kind="claim", key=f"claims/{path.name}#{claim_id}", bundle=bundle))
-        # Notes, responses and authorizations use the plain folder layout.
-        items += [i for i in super().fetch() if i.kind != "claim"]
+                try:
+                    grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
+                    with path.open(encoding="utf-8-sig", newline="") as handle:
+                        for row in csv.DictReader(handle):
+                            grouped[row["claim_id"]].append(row)
+                    claims = [
+                        Inbound(
+                            kind="claim",
+                            key=f"claims/{path.name}#{claim_id}",
+                            bundle=claim_bundle(rows_to_claim(rows)),
+                        )
+                        for claim_id, rows in grouped.items()
+                    ]
+                except (OSError, KeyError, ValueError, AdapterError) as exc:
+                    self.unreadable.append(f"claims/{path.name}")
+                    log.warning("his_file_unreadable", file=f"claims/{path.name}", error=str(exc)[:200])
+                    continue
+                self._pending[path.name] = set(grouped)
+                items += claims
         return items
 
     def ack(self, item: Inbound) -> None:
-        if item.kind == "claim":
-            item = Inbound(kind=item.kind, key=item.key.split("#", 1)[0])
-        super().ack(item)
+        """A CSV file moves to `.done/` only when every claim in it has been processed."""
+        if item.kind != "claim":
+            super().ack(item)
+            return
+        file_key, _, claim_id = item.key.partition("#")
+        name = file_key.split("/", 1)[1]
+        pending = self._pending.get(name)
+        if pending is not None:
+            pending.discard(claim_id)
+            if pending:
+                return
+        super().ack(Inbound(kind=item.kind, key=file_key))
 
     def write_draft(self, claim_identifier: str, bundle: Json, idempotency_key: str) -> str:
         target = super().write_draft(claim_identifier, bundle, idempotency_key)

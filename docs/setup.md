@@ -27,6 +27,7 @@ The installer creates `.env` from [`.env.example`](../.env.example) with random 
 | `CLAIMMEND_HIS_MODE` | `folder`, `csv` or `fhir` (step 5) |
 | `CLAIMMEND_HIS_DIR` | Host folder exchanged with the HIS (`folder` and `csv` modes) |
 | `CLAIMMEND_HIS_FHIR_URL`, `CLAIMMEND_HIS_FHIR_TOKEN` | FHIR endpoint and token (`fhir` mode) |
+| `CLAIMMEND_HIS_NOTE_TYPES` | `fhir` mode: document type codes read as visit notes, as a JSON list (default: LOINC progress, note, consult, history and physical, procedure). Untyped documents are read too; lab reports and letters are not |
 | `CLAIMMEND_WHATSAPP_PHONE_NUMBER_ID`, `CLAIMMEND_WHATSAPP_TOKEN` | Optional: doctor queries on WhatsApp (approved templates) |
 | `CLAIMMEND_EMAIL_ENABLED`, `CLAIMMEND_SMTP_*`, `CLAIMMEND_EMAIL_FROM` | Optional: doctor queries by e-mail |
 | `CLAIMMEND_BIND` | Address the app listens on; `127.0.0.1` by default |
@@ -121,9 +122,12 @@ the authorization, quantity and frequency checks.
 ## 5. Connect the HIS
 | Mode | When | The HIS does | ClaimMend writes |
 |---|---|---|---|
-| `fhir` | The HIS has a FHIR R4 API | Serves `Claim`, `ClaimResponse`, `DocumentReference` | Corrected `Claim` drafts by conditional create, tagged as ClaimMend drafts |
+| `fhir` | The HIS has a FHIR R4 API | Serves `Claim`, `ClaimResponse`, `DocumentReference` | Corrected `Claim` drafts by conditional create, tagged as ClaimMend drafts. Changes to the patient (occupation) are listed for staff to make in the HIS |
 | `folder` | The HIS can export NPHIES bundles to a folder | Writes `outbox/claims/*.json`, `outbox/responses/*.json`, `outbox/auths/*.json`, `outbox/notes/<encounter>.txt` or `.pdf` | `staging/*.json` for the HIS to import |
 | `csv` | The HIS exports spreadsheets | Writes `outbox/claims/*.csv` (one row per billed line) and `outbox/notes/<encounter>.pdf` | `staging/` bundles and `staging/corrections.csv` listing each change for staff to apply |
+
+A file the HIS is still writing, or cannot be read, is skipped and read again on the next pass; the
+others are processed. A CSV file moves to `.done/` only when every claim in it has been processed.
 
 The exchange folder (`CLAIMMEND_HIS_DIR`) must be writable by the container user:
 `chown -R 10001 <folder>`. The worker polls every `CLAIMMEND_WORKER_INTERVAL` seconds (60 by default);

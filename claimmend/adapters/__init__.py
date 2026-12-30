@@ -11,7 +11,10 @@ def build_adapter(settings: Settings) -> HisAdapter:
         from claimmend.adapters.fhir_rest import FhirRestAdapter
 
         return FhirRestAdapter(
-            settings.his_fhir_url, settings.his_fhir_token.get_secret_value(), settings.his_staging
+            settings.his_fhir_url,
+            settings.his_fhir_token.get_secret_value(),
+            settings.his_staging,
+            note_types=frozenset(settings.his_note_types),
         )
     if settings.his_mode == "csv":
         from claimmend.adapters.csv_pdf import CsvPdfAdapter

@@ -75,6 +75,10 @@ def _apply_fix(svc: Services, case: ClaimCase, proposal: Proposal, action: a.App
         approvers = _approvers(proposal)
         if len({x.user_id for x in approvers}) < 2 or not any(x.role == "owner" for x in approvers):
             raise ExecutionError(f"raises the claim by SAR {delta}: needs two people, one the owner")
+    if action.fix.kind in OUTSIDE_CLAIM_FIXES and getattr(svc.his, "claim_only", False):
+        # This HIS takes Claim drafts only: the change must be made in the HIS itself. Say so rather
+        # than report a write that never happened; the finding stays open until the HIS sends it.
+        return {"fix": action.fix.kind, "his_task": _his_task(action.fix), "draft": None}
     before = case.total
     case.bundle = new_bundle
     case.total = claim_total(new_bundle)
@@ -92,10 +96,24 @@ def _apply_fix(svc: Services, case: ClaimCase, proposal: Proposal, action: a.App
     }
 
 
+# Fixes that change a resource other than the Claim (the Patient).
+OUTSIDE_CLAIM_FIXES = frozenset({"set_occupation"})
+
+
+def _his_task(fix: Any) -> str:
+    if fix.kind == "set_occupation":
+        return f"Record the patient's occupation ({fix.occupation}) in the HIS, then send the claim again."
+    return f"Make this change in the HIS: {fix.kind}"
+
+
 def _doctor_channel(svc: Services, doctor: Doctor | None) -> tuple[str, str]:
-    if doctor is not None and doctor.opted_in and doctor.phone:
+    """The doctor's preferred channel among those this installation has configured, else in-app."""
+    settings = svc.settings
+    whatsapp_ready = bool(settings.whatsapp_phone_number_id and settings.whatsapp_token.get_secret_value())
+    email_ready = bool(settings.email_enabled and settings.smtp_host)
+    if doctor is not None and doctor.opted_in and doctor.phone and whatsapp_ready:
         return "whatsapp", doctor.phone
-    if doctor is not None and doctor.opted_in and doctor.email:
+    if doctor is not None and doctor.opted_in and doctor.email and email_ready:
         return "email", doctor.email
     return "inapp", doctor.license if doctor else ""
 
