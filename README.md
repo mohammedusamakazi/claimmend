@@ -21,6 +21,8 @@ before sending; ClaimMend asks a doctor for a missing treatment plan, quotes a p
 note, and holds a fix that raises a claim until a second person, the owner, approves it; then a
 rejection with its drafted appeal, the rules learned from insurers, reports, settings and the audit check.
 
+https://github.com/user-attachments/assets/984d15df-d692-449c-8570-58084fcb7253
+
 [Full quality (1080p)](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/claimmend-demo.mp4) ·
 [captions](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/captions.vtt) ·
 [transcript](https://github.com/mohammedusamakazi/claimmend/releases/download/v0.1.0/transcript.md) ·
