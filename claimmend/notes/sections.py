@@ -87,6 +87,30 @@ def find_sections(text: str, headings: dict[str, list[str]] | None = None) -> di
     return found
 
 
+def find_empty_headings(text: str, headings: dict[str, list[str]] | None = None) -> set[str]:
+    """Elements whose heading is in the note with nothing (or a placeholder) behind it.
+
+    The doctor's own layout says the element is not documented; no reader should look elsewhere
+    for it, so these go to the doctor as missing.
+    """
+    empty: set[str] = set()
+    written = find_sections(text, headings)
+    for line in text.splitlines():
+        for element, names in (headings or DEFAULT_HEADINGS).items():
+            alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+            match = re.match(rf"^\s*(?:{alternatives})\s*[:\-–]\s*(.*?)\s*$", line, re.IGNORECASE)
+            if match:
+                if element not in written and (not match.group(1) or EMPTY.match(match.group(1))):
+                    empty.add(element)
+                break
+    return empty
+
+
+def heading_names(headings: dict[str, list[str]] | None = None) -> set[str]:
+    names = {n.lower() for ns in (headings or DEFAULT_HEADINGS).values() for n in ns}
+    return names | {h.lower() for h in VITALS_HEADINGS}
+
+
 def parse_number(raw: str) -> Decimal | None:
     try:
         return Decimal(raw.translate(_ARABIC_DIGITS))
@@ -94,7 +118,7 @@ def parse_number(raw: str) -> Decimal | None:
         return None
 
 
-_VITALS_LINE = re.compile(
+VITALS_LINE = re.compile(
     rf"^\s*(?:{'|'.join(re.escape(h) for h in VITALS_HEADINGS)})\s*[:\-–].*$", re.IGNORECASE | re.MULTILINE
 )
 
@@ -102,7 +126,7 @@ _VITALS_LINE = re.compile(
 def find_vitals(text: str) -> dict[str, Found]:
     """Vitals from the vitals line when there is one (a history may quote an older reading), else anywhere."""
     found: dict[str, Found] = {}
-    lines = [m.group(0) for m in _VITALS_LINE.finditer(text)]
+    lines = [m.group(0) for m in VITALS_LINE.finditer(text)]
     for scope in [*lines, text]:
         normalised = scope.translate(_ARABIC_DIGITS)  # same length, so offsets match the original
         for element, pattern in VITAL_PATTERNS.items():

@@ -84,6 +84,8 @@ class OllamaProvider:
         except httpx.HTTPError as exc:
             raise ModelError(f"local model call failed: {exc}") from exc
         payload = response.json()
+        if payload.get("done_reason") == "length":
+            raise ModelError("model answer cut off at the token limit")
         return ModelResult(
             data=parse_json(payload["message"]["content"]),
             model=model,
