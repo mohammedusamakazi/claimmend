@@ -41,7 +41,7 @@ test("the owner reads the rejection X-ray and verifies the audit log", async ({ 
   await signIn(page, "owner");
   await page.getByRole("link", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Rejection X-ray" })).toBeVisible();
-  await expect(page.getByText("Accepted first time")).toBeVisible();
+  await expect(page.locator(".tile").filter({ hasText: "Accepted first time" })).toBeVisible();
   await shot(page, "4-reports");
 
   await page.getByRole("link", { name: "Skipped payers" }).click();
