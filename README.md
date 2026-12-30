@@ -71,6 +71,14 @@ assumptions): claims accepted first time rose from **67.6% to 94.5%**, and money
 fell from **SAR 19,031 to SAR 2,357.50**. On a real clinic the first step is to measure its own
 rejection rate during a shadow period ([evals](docs/evals.md)).
 
+## Use it in four steps
+| Step | Guide | In short |
+|---|---|---|
+| **1. Install** | [Installation](docs/installation.md) | `make demo` to try it with a synthetic clinic; `make install` on a clinic server; Helm or a cloud VM for groups |
+| **2. Set up** | [Setup](docs/setup.md) | Plain YAML, no code: clinic profile and insurer terms, payer list, code list, HIS connection, users, autonomy |
+| **3. Use daily** | [User guide](docs/user-guide.md) | Staff approve fixes and send from the HIS; doctors answer short queries; the owner reads reports and approves learned rules |
+| **4. See the value** | [Benefits and value](docs/benefits.md) | What owners, billing staff, doctors and billing firms gain, and how to estimate it on the clinic's own numbers |
+
 ## At a glance
 <!-- diagram: overview -->
 ```mermaid
@@ -301,7 +309,8 @@ make demo-month    # the simulated month, with and without ClaimMend, printed as
 ```
 
 A clinic install: `make install` (creates `.env` with random secrets, then asks for the clinic profile
-and HIS connection). See [docs/onboarding.md](docs/onboarding.md).
+and HIS connection). Step by step: [installation](docs/installation.md), [setup](docs/setup.md),
+[user guide](docs/user-guide.md) and [onboarding](docs/onboarding.md).
 
 ## Deployment options
 | Option | How | For |
@@ -374,6 +383,10 @@ Triggers, steps and outputs of each, and the clinic's day-to-day workflows: [doc
 ## Documentation
 | Document | What it covers |
 |---|---|
+| [Installation](docs/installation.md) | Requirements, demo, clinic server, Kubernetes, AWS VM, upgrade, backup and restore, troubleshooting |
+| [Setup](docs/setup.md) | `.env`, clinic profile, insurer terms, payer list, code list, HIS connection, users and roles, autonomy |
+| [User guide](docs/user-guide.md) | Who does what, every screen, common tasks, what ClaimMend never does |
+| [Benefits and value](docs/benefits.md) | Value for owners, billing staff, doctors, billing firms and IT, and how to estimate it |
 | [Architecture](docs/architecture.md) | Context, deployment, components, data flow, claim and rejection sequences, guardrails, states, data model, interfaces, configuration, code map |
 | [Technology stack](docs/tech-stack.md) | Every technology and version, its role, why it was chosen, what was not |
 | [Workflows](docs/workflows.md) | The clinic's daily workflows and every GitHub Actions workflow |
