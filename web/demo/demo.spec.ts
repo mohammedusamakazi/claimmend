@@ -294,7 +294,9 @@ test("a morning at a family clinic", async ({ page: p }) => {
   const tabs: Record<string, string> = { fix_drafted: "Fix drafted", triaged: "Triaged", rejected: "Rejected" };
   await openClaim(withDraft.claim, tabs[withDraft.tab]);
   await scene("rejection", async () => {
-    await focus(page.locator(".card").filter({ has: page.locator(".sev") }).first(), 3500);
+    const problem = page.locator(".card").filter({ has: page.locator(".sev") }).first();
+    if (await problem.count()) await focus(problem, 3500);
+    else await focus(page.locator(".reason").first(), 3500);
     await focus(page.getByRole("heading", { name: "Drafts to send yourself" }), 2000);
     await focus(page.locator(".note").first(), 5000);
   });
