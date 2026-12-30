@@ -11,10 +11,14 @@ fi
 : "${CLAIMMEND_BACKUP_PASSPHRASE:?set CLAIMMEND_BACKUP_PASSPHRASE in .env first}"
 export CLAIMMEND_BACKUP_PASSPHRASE
 COMPOSE=${COMPOSE:-docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml}
-claims=$($COMPOSE exec -T postgres psql -U claimmend -d claimmend -tAc \
-  "SELECT CASE WHEN to_regclass('public.claim_cases') IS NULL THEN 0 ELSE (SELECT count(*) FROM claim_cases) END")
-if [ "${claims//[[:space:]]/}" != "0" ]; then
-  echo "refusing: this database already holds ${claims//[[:space:]]/} claims; restore into a fresh install" >&2
+psql_value() { $COMPOSE exec -T postgres psql -U claimmend -d claimmend -tAc "$1" | tr -d '[:space:]'; }
+claims=0
+# Two queries: PostgreSQL resolves table names before running a CASE, so one query fails on an empty database.
+if [ "$(psql_value "SELECT to_regclass('public.claim_cases') IS NOT NULL")" = "t" ]; then
+  claims=$(psql_value "SELECT count(*) FROM claim_cases")
+fi
+if [ "$claims" != "0" ]; then
+  echo "refusing: this database already holds $claims claims; restore into a fresh install" >&2
   exit 1
 fi
 $COMPOSE stop worker
