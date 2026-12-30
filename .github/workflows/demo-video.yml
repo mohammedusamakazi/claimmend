@@ -125,6 +125,7 @@ jobs:
             demo/out/poster.png
             demo/out/narration.json
             demo/out/timeline.json
+            demo/out/cases.json
             demo/out/stack.log
           if-no-files-found: warn
           retention-days: 30

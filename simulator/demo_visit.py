@@ -8,13 +8,12 @@ Demo mode only. The claims are yesterday's visits at this installation's clinic,
 no earlier claim (so no follow-up rule fires), on a payer from the allow-list, and clean except for
 one problem each:
 
-- `query`: the note never states a treatment plan, so ClaimMend must ask the doctor.
-- `quote`: the plan is in the note but not on the claim; the model reads the free-text note and
-  ClaimMend proposes adding it, quoting the doctor's words.
+- `query`: the HIS note template has an empty Plan field, so ClaimMend must ask the doctor. Code
+  reads an empty heading as "not documented"; the model is not asked to guess.
+- `quote`: the plan is in a free-text note (no headings, so only the local model can read it) but
+  not on the claim; ClaimMend proposes adding it, quoting the doctor's words.
 - `raise`: one line is billed SAR 50 below its price; fixing it raises the claim, so two people
-  must approve, one of them the owner.
-
-Notes are free text without headings, so only the local model can read them.
+  must approve, one of them the owner. Free-text note.
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ from claimmend.payers import PayerAllowList
 from evals.harness import eval_services
 from synth.defects import DEFECTS
 from synth.notes import narrative
-from synth.scenarios import SCENARIOS
+from synth.scenarios import NOTE_LABELS, SCENARIOS
 from synth.visits import RIYADH, Visit, make_visit
 from synth.world import build_clinics
 
@@ -104,7 +103,8 @@ def demo_claims(
             claim.items[0].net -= UNDERBILLED_BY
             claim.total = claim.expected_total()
             visit = replace(visit, claim=claim)
-        visit = narrative(visit, random.Random(len(out)))
+        if kind != "query":
+            visit = narrative(visit, random.Random(len(out)))
         out.append(DemoClaim(kind, visit.claim.identifier, visit.note.encounter_id, plan, visit))
     return out
 
@@ -130,7 +130,14 @@ def write(outbox: Path, state_dir: Path, claims: list[DemoClaim]) -> list[dict[s
 def answer(outbox: Path, state_dir: Path, encounter: str) -> str:
     """The doctor adds the plan to the note in the HIS, which exports the note again."""
     state = json.loads((state_dir / f"{encounter}.json").read_text(encoding="utf-8"))
-    text = f"{state['note']} Plan: {state['plan']}"
+    label = f"{NOTE_LABELS['en']['treatment-plan']}:"
+    lines = state["note"].splitlines()
+    empty = [i for i, line in enumerate(lines) if line.strip() == label]
+    if empty:  # fill the empty field of the note template
+        lines[empty[0]] = f"{label} {state['plan']}"
+    else:
+        lines.append(f"{label} {state['plan']}")
+    text = "\n".join(lines)
     (outbox / "notes").mkdir(parents=True, exist_ok=True)
     (outbox / "notes" / f"{encounter}.txt").write_text(text, encoding="utf-8")
     return text

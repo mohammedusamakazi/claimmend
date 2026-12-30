@@ -74,8 +74,10 @@ def test_three_distinct_claims_with_free_text_notes(tmp_path: Path) -> None:
     assert [c.kind for c in claims] == ["query", "quote", "raise"]
     assert len({c.claim for c in claims}) == 3
     assert len({c.visit.claim.patient.id for c in claims}) == 3
-    for c in claims:
+    for c in claims[1:]:
         assert len(c.visit.note.text.splitlines()) == 2, "one free-text paragraph after the encounter line"
+    assert "\nPlan: \n" in claims[0].visit.note.text + "\n", "the template's Plan field is empty"
+    for c in claims:
         assert all(i.serviced == DAY for i in c.visit.claim.items)
     query, quote, _ = claims
     assert query.plan not in query.visit.note.text

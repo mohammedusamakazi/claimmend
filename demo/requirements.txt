@@ -1,7 +1,7 @@
 # Narration only (demo/narrate.py, demo/assemble.py); not needed to run ClaimMend.
 # CPU build of PyTorch: no GPU on a CI runner, and a tenth of the download.
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.9.1+cpu  # spaCy add-ons pulled in by misaki still call torch.jit.script, removed in later releases
+torch==2.15.0+cpu  # the last release with torch.jit.script, which spaCy add-ons pulled in by misaki still call
 kokoro==0.9.4
 misaki[en]==0.9.4
 transformers==5.27.1

@@ -12,6 +12,7 @@ type Narration = { scenes: Record<string, { title: string; sentences: Sentence[]
 
 const NARRATION: Narration = JSON.parse(readFileSync(process.env.DEMO_NARRATION ?? "../demo/out/narration.json", "utf8"));
 const TIMELINE = process.env.DEMO_TIMELINE ?? "../demo/out/timeline.json";
+const DEBUG = TIMELINE.replace(/timeline\.json$/, "cases.json");
 const VISIT = (process.env.DEMO_VISIT ?? "python -m simulator.demo_visit").split(" ");
 const PASSWORD = process.env.CLAIMMEND_OWNER_PASSWORD ?? "demo-owner-password";
 
@@ -144,6 +145,28 @@ async function approve(card: Locator): Promise<void> {
 
 const proposal = (text: string | RegExp) => page.locator(".card").filter({ hasText: text }).filter({ has: page.getByRole("button", { name: "Approve" }) }).first();
 
+/** What ClaimMend decided for the fresh claims, saved next to the timeline for review. */
+async function saveCases(claims: string[], label: string): Promise<void> {
+  const out: Record<string, unknown> = {};
+  try {
+    for (const state of ["", "waiting_staff", "waiting_doctor", "checked", "ready", "sent"]) {
+      const queue = await (await page.request.get(`/api/queue${state ? `?state=${state}` : ""}`)).json();
+      for (const c of queue.cases ?? []) {
+        if (claims.includes(c.claim) && !out[c.claim]) out[c.claim] = await (await page.request.get(`/api/cases/${c.id}`)).json();
+      }
+    }
+  } catch (e) {
+    out.error = String(e);
+  }
+  const all = (() => { try { return JSON.parse(readFileSync(DEBUG, "utf8")); } catch { return {}; } })();
+  all[label] = out;
+  writeFileSync(DEBUG, JSON.stringify(all, null, 1));
+}
+
+test.afterEach(async () => {
+  writeFileSync(TIMELINE, JSON.stringify({ t0_epoch_ms: t0, sentences, cuts, end: since() }, null, 1));
+});
+
 test("a morning at a family clinic", async ({ page: p }) => {
   page = p;
   await page.addInitScript(OVERLAY);
@@ -168,6 +191,7 @@ test("a morning at a family clinic", async ({ page: p }) => {
     await point(page.getByRole("button", { name: "Read from HIS" }), 1200);
   });
   await readFromHis();
+  await saveCases(fresh.map((c) => c.claim), "after first read");
   await scene("read-done", async () => {
     await focus(page.getByText(/^Read \d+ item/), 3000);
     await click(page.getByRole("tablist").getByRole("button", { name: /^Needs staff/ }));
@@ -196,6 +220,7 @@ test("a morning at a family clinic", async ({ page: p }) => {
     await click(page.getByRole("link", { name: "Claims", exact: true }));
   });
   await readFromHis();
+  await saveCases([query.claim], "after the doctor answered");
   await openClaim(query.claim);
   await scene("query-fix", async () => {
     const fix = proposal("Set treatment-plan");
@@ -304,6 +329,4 @@ test("a morning at a family clinic", async ({ page: p }) => {
   });
   await caption("", "");
   await sleep(1500);
-
-  writeFileSync(TIMELINE, JSON.stringify({ t0_epoch_ms: t0, sentences, cuts, end: since() }, null, 1));
 });
