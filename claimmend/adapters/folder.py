@@ -18,7 +18,9 @@ import json
 import os
 from pathlib import Path
 
-from claimmend.adapters.base import AdapterError, Inbound, InboundKind, Json
+import structlog
+
+from claimmend.adapters.base import Inbound, InboundKind, Json
 from claimmend.keys import fit
 from claimmend.notes.pdf import pdf_pages
 
@@ -35,16 +37,20 @@ _SUFFIXES: dict[InboundKind, frozenset[str]] = {
     "prior_auth": frozenset({".json"}),
 }
 KEY_TAG = "http://claimmend.example/proposal-key"
+log = structlog.get_logger()
 
 
 class FolderAdapter:
     name = "folder"
+    claim_only = False  # the whole bundle is written
 
     def __init__(self, outbox: Path, staging: Path) -> None:
         self.outbox, self.staging = outbox, staging
+        self.unreadable: list[str] = []  # files skipped on the last fetch; read again next time
 
     def fetch(self) -> list[Inbound]:
         items: list[Inbound] = []
+        self.unreadable = []
         for folder, kind in _FOLDERS.items():
             directory = self.outbox / folder
             if not directory.is_dir():
@@ -59,7 +65,10 @@ class FolderAdapter:
                 try:
                     items.append(self._read(path, kind))
                 except (OSError, ValueError) as exc:
-                    raise AdapterError(f"cannot read {path.name}: {exc}") from exc
+                    # One bad or half-written file must not stop everything else: skip it, say so,
+                    # and read it again next time (the HIS may still be writing it).
+                    self.unreadable.append(f"{folder}/{path.name}")
+                    log.warning("his_file_unreadable", file=f"{folder}/{path.name}", error=str(exc)[:200])
         return items
 
     def _read(self, path: Path, kind: InboundKind) -> Inbound:

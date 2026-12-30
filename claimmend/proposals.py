@@ -55,13 +55,17 @@ def quotes_of(action: Action) -> list[str]:
     return quotes
 
 
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫", "0123456789.")
+
+
 def is_grounded(action: Action, note_text: str | None) -> bool:
     """Every quote must appear word for word (whitespace and case aside) in the note."""
     quotes = quotes_of(action)
     if isinstance(action, ApplyClaimFix) and isinstance(action.fix, SetVitalSign):
         # A vital sign is copied from the note: it must cite the note, and the number must be in the quote.
         value = action.fix.value.normalize()
-        numbers = {Decimal(n).normalize() for q in quotes for n in re.findall(r"\d+(?:\.\d+)?", q)}
+        western = [q.translate(_ARABIC_DIGITS) for q in quotes]  # ٣٧٫٥ is 37.5
+        numbers = {Decimal(n).normalize() for q in western for n in re.findall(r"[0-9]+(?:\.[0-9]+)?", q)}
         if not quotes or value not in numbers:
             return False
     if not quotes:

@@ -24,14 +24,23 @@ DRAFT_TAG = "http://claimmend.example/draft"
 
 class FhirRestAdapter:
     name = "fhir"
+    claim_only = True  # drafts are Claim resources; patient details stay the HIS's to change
 
-    def __init__(self, base_url: str, token: str, staging: Path, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        staging: Path,
+        client: httpx.Client | None = None,
+        note_types: frozenset[str] = frozenset(),
+    ) -> None:
         headers = {"Accept": "application/fhir+json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self._client = client or httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=30)
         self._since: str | None = None
         self.staging = staging
+        self.note_types = note_types  # document type codes that are visit notes; empty = all
 
     def _get(self, path: str, params: dict[str, str] | None = None) -> Json:
         try:
@@ -118,9 +127,15 @@ class FhirRestAdapter:
                 )
             )
         for document in self._search("DocumentReference"):
-            items.append(self._note(document))
+            if self._is_visit_note(document):
+                items.append(self._note(document))
         self._since = started
         return items
+
+    def _is_visit_note(self, document: Json) -> bool:
+        """Lab reports and letters on the same encounter must not replace the doctor's note."""
+        codes = {c.get("code") for c in document.get("type", {}).get("coding", [])}
+        return not self.note_types or not codes or bool(codes & self.note_types)
 
     def _note(self, document: Json) -> Inbound:
         encounters = document.get("context", {}).get("encounter", [])

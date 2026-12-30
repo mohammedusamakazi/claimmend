@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from claimmend import audit
-from claimmend.claims import Claim, ClaimResponse
+from claimmend.claims import Claim, ClaimOutcome, ClaimResponse
 from claimmend.domain.actions import DraftAppeal, Escalate, WriteOff
 from claimmend.domain.cases import CaseEvent, CaseState
 from claimmend.executor import apply_event
@@ -81,6 +81,8 @@ def ingest_response(svc: Services, bundle: dict[str, Any]) -> ClaimCase | None:
     if svc.session.execute(select(Response.id).where(Response.external_id == response.id)).first():
         return case  # the same response read twice
     rejected = [i for i in response.items if i.outcome in {"rejected", "partial"}]
+    # A whole-claim rejection may carry header errors and no item adjudications at all.
+    rejected_whole = response.outcome in {"rejected", "partial"} or bool(response.errors)
     row = Response(
         case_id=case.id,
         external_id=response.id,
@@ -107,8 +109,10 @@ def ingest_response(svc: Services, bundle: dict[str, Any]) -> ClaimCase | None:
         now=svc.now,
     )
     if case.state != CaseState.SENT.value:
-        apply_event(svc, case, CaseEvent.SENT_BY_STAFF, "system")  # sent from the HIS without telling us
-    if not rejected:
+        apply_event(svc, case, CaseEvent.SENT_OUTSIDE, "system")  # sent from the HIS without telling us
+    if response.outcome == "pended":
+        return case  # not decided yet: the case stays sent until the final response
+    if not rejected and not rejected_whole:
         apply_event(svc, case, CaseEvent.RESPONSE_APPROVED, "system")
         return case
     apply_event(svc, case, CaseEvent.RESPONSE_REJECTED, "system")
@@ -125,7 +129,11 @@ def triage(svc: Services, case: ClaimCase, response: ClaimResponse) -> dict[str,
     claim = parse_claim(case.bundle)
     plan: list[dict[str, Any]] = []
     routes: set[str] = set()
-    for outcome in response.items:
+    outcomes = list(response.items)
+    if not any(o.outcome in {"rejected", "partial"} for o in outcomes):
+        # Rejected as a whole: route the header errors (or "unknown") as one step for the claim.
+        outcomes = [ClaimOutcome(item_sequence=0, outcome="rejected", reasons=response.errors)]
+    for outcome in outcomes:
         if outcome.outcome not in {"rejected", "partial"}:
             continue
         for reason in outcome.reasons or ["unknown"]:
@@ -249,10 +257,14 @@ def _appeal(
     for step in steps:
         play = book.play(step["reason"])
         item = next((i for i in claim.items if i.sequence == step["item"]), None)
-        line = f"line {step['item']}" + (f", {item.code} {item.display}" if item else "")
+        if step["item"] == 0:
+            line = "the whole claim"
+        else:
+            line = f"line {step['item']}" + (f", {item.code} {item.display}" if item else "")
         body = [
             f"Re: claim {case.claim_identifier}, encounter {case.encounter}, {line}.",
-            f"The line was rejected with {step['reason']} ({step['label']}). We ask you to reconsider it.",
+            f"{'The claim' if step['item'] == 0 else 'The line'} was rejected with {step['reason']} "
+            f"({step['label']}). We ask you to reconsider it.",
         ]
         if play and play.argue:
             body.append(f"The visit note shows {play.argue}:")

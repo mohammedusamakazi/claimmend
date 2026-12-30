@@ -371,6 +371,7 @@ stateDiagram-v2
   waiting_staff --> waiting_doctor: documentation query sent
   checked --> ready: nothing left to fix
   ready --> sent: staff sent from the HIS
+  sent --> sent: response pended
   sent --> approved
   sent --> rejected: rejected or partial
   rejected --> triaged
@@ -381,6 +382,10 @@ stateDiagram-v2
   approved --> closed
   skipped_payer --> [*]
   closed --> [*]
+  note right of sent
+    A response for a claim nobody marked as sent
+    moves it here from any working state.
+  end note
 ```
 <!-- /diagram -->
 

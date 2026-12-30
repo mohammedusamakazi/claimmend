@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from sqlalchemy import select
+
 from claimmend import audit
 from claimmend.ai import ModelError, ModelRequest, ModelRouter
 from claimmend.claims import Claim
@@ -347,7 +349,14 @@ def review_note(svc: Services, case: ClaimCase, claim: Claim, hits: list[Hit]) -
             rationale=f"{hit.reason_code}: {element} is in the doctor's note ({item.source}).",
         )
 
-    if reading.flagged:
+    quotes = " | ".join(q[:120] for q in reading.flagged)
+    open_flags = svc.session.execute(
+        select(Finding).where(
+            Finding.case_id == case.id, Finding.rule_id == "NOTE-INSTRUCTION", Finding.status == "open"
+        )
+    ).scalars()
+    already = any((f.evidence or {}).get("quotes") == quotes for f in open_flags)
+    if reading.flagged and not already:  # one open finding per planted text, however often it is re-read
         svc.session.add(
             Finding(
                 case_id=case.id,
@@ -357,7 +366,7 @@ def review_note(svc: Services, case: ClaimCase, claim: Claim, hits: list[Hit]) -
                 severity="warn",
                 message="The note contains text addressed to software; it was "
                 "not copied. Check the note with the doctor.",
-                evidence={"quotes": " | ".join(q[:120] for q in reading.flagged)},
+                evidence={"quotes": quotes},
                 created_at=svc.now,
             )
         )

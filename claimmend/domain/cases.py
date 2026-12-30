@@ -29,6 +29,7 @@ class CaseEvent(StrEnum):
     CLEAN = "clean"
     FIXES_APPROVED = "fixes_approved"
     SENT_BY_STAFF = "sent_by_staff"
+    SENT_OUTSIDE = "sent_outside"  # a response arrived for a claim nobody marked as sent
     RESPONSE_APPROVED = "response_approved"
     RESPONSE_REJECTED = "response_rejected"
     TRIAGED = "triaged"
@@ -50,6 +51,10 @@ TRANSITIONS: dict[tuple[CaseState, CaseEvent], CaseState] = {
     (S.CHECKED, E.CLEAN): S.READY,
     (S.WAITING_STAFF, E.FIXES_APPROVED): S.READY,
     (S.READY, E.SENT_BY_STAFF): S.SENT,
+    **{
+        (state, E.SENT_OUTSIDE): S.SENT
+        for state in (S.CHECKED, S.WAITING_DOCTOR, S.WAITING_STAFF, S.READY, S.TRIAGED, S.FIX_DRAFTED)
+    },
     (S.SENT, E.RESPONSE_APPROVED): S.APPROVED,
     (S.SENT, E.RESPONSE_REJECTED): S.REJECTED,
     (S.REJECTED, E.TRIAGED): S.TRIAGED,
