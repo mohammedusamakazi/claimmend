@@ -37,3 +37,6 @@ web/*.tsbuildinfo
 
 # Playwright output
 web/screenshots/
+
+# Database dumps from `make backup`
+backups/

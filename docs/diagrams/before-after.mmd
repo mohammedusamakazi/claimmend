@@ -1,0 +1,22 @@
+flowchart LR
+  classDef bad fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef good fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+
+  subgraph TODAY["Today: problems are found after the money is refused"]
+    direction TB
+    T1["Claim sent as the HIS exported it"]:::bad
+    T2["Insurer rejects it<br/>weeks later, with a reason code"]:::bad
+    T3["Staff decode the reason,<br/>dig through the note, chase the doctor"]:::bad
+    T4["Fix and resubmit by hand,<br/>or miss the deadline and lose it"]:::bad
+    T1 --> T2 --> T3 --> T4
+  end
+
+  subgraph WITH["With ClaimMend: problems are fixed before the claim is sent"]
+    direction TB
+    W1["Claim checked overnight<br/>against the official rejection reasons"]:::core
+    W2["Fix proposed with evidence,<br/>or the doctor asked for what is missing"]:::core
+    W3["Staff approve in seconds,<br/>send from the HIS as today"]:::core
+    W4["Accepted first time;<br/>rejections arrive triaged with a draft fix"]:::good
+    W1 --> W2 --> W3 --> W4
+  end

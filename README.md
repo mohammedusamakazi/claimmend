@@ -7,15 +7,79 @@
 [![helm](https://github.com/mohammedusamakazi/claimmend/actions/workflows/helm.yml/badge.svg)](https://github.com/mohammedusamakazi/claimmend/actions/workflows/helm.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-121A2B.svg)](LICENSE)
 
-A self-hosted assistant for a clinic's insurance team. It **checks each claim before it is sent**
-against rules tied to the official NPHIES rejection reasons, **reads the doctor's note** for what the
-insurer will ask for, **chases doctors** for missing documentation, and when a claim comes back rejected
-it **explains why and drafts the fix**. It runs next to the clinic's existing system, uses a local
-model only, and a person approves every change to a claim.
+A self-hosted assistant for a clinic's insurance team. It **checks each claim before it is sent**,
+**chases doctors** for missing documentation, and when a claim comes back rejected it **explains why
+and drafts the fix**. A person approves every change. A local model only. Nothing leaves the clinic.
 
 Saudi Arabia (NPHIES, outpatient professional claims) first. Everything in this repository is
 synthetic: MUK Family Clinic, MUK Skin Clinic, Demo Payer A, B and C.
 
+## The problem
+
+> **Clinics lose income to insurance claims that are rejected for avoidable reasons, and they find out
+> only after the money has been refused.**
+
+| | |
+|---|---|
+| **How big** | Initial rejection rates of 15–25% are reported for Saudi Arabia. Every rejected claim is income that arrives late or never |
+| **Why it happens** | Most rejections are paperwork, not medicine: a vital sign not recorded, a treatment plan missing from the note, a follow-up visit billed inside the insurer's free window, a prior authorization not referenced, totals that do not add up |
+| **Who deals with it today** | A small insurance or billing team. They read each rejection code, dig through the doctor's note, chase the doctor, correct the claim and resubmit by hand, against a deadline |
+| **What it costs** | Staff hours on rework; money lost when a deadline passes or a claim is never resubmitted; the same mistake repeated next month because nobody tracks which insurer rejects what |
+| **Why existing options fall short** | Help is mostly outsourced billing services priced on request. The clinic's own system sends the claim, but it typically does not warn staff about what a particular insurer will reject or chase the missing documentation |
+
+## How ClaimMend solves it
+
+<!-- diagram: before-after -->
+```mermaid
+flowchart LR
+  classDef bad fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef good fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+
+  subgraph TODAY["Today: problems are found after the money is refused"]
+    direction TB
+    T1["Claim sent as the HIS exported it"]:::bad
+    T2["Insurer rejects it<br/>weeks later, with a reason code"]:::bad
+    T3["Staff decode the reason,<br/>dig through the note, chase the doctor"]:::bad
+    T4["Fix and resubmit by hand,<br/>or miss the deadline and lose it"]:::bad
+    T1 --> T2 --> T3 --> T4
+  end
+
+  subgraph WITH["With ClaimMend: problems are fixed before the claim is sent"]
+    direction TB
+    W1["Claim checked overnight<br/>against the official rejection reasons"]:::core
+    W2["Fix proposed with evidence,<br/>or the doctor asked for what is missing"]:::core
+    W3["Staff approve in seconds,<br/>send from the HIS as today"]:::core
+    W4["Accepted first time;<br/>rejections arrive triaged with a draft fix"]:::good
+    W1 --> W2 --> W3 --> W4
+  end
+```
+<!-- /diagram -->
+
+| The pain | What ClaimMend does | The result |
+|---|---|---|
+| Problems are found after the insurer refuses | Checks every claim **before it is sent** with 25 rules, each tied to an official NPHIES rejection reason, and the insurer's own contract terms | Claims go out right the first time |
+| Fixing means typing corrections by hand | Proposes the exact fix (add the authorization reference, recalculate totals, bill the follow-up code) with its evidence; staff approve it in one click and the corrected draft goes back to the HIS | Minutes of rework become seconds of review |
+| Missing documentation means chasing doctors | Reads the doctor's note for what the insurer requires; when something is truly missing, sends the doctor a short query naming the encounter and the element | Doctors fix the note once, before sending |
+| Rejection codes are cryptic and deadlines slip | Reads each insurer response, explains every rejected line, routes it to a playbook (fix, appeal draft quoting the note, or write-off with a reason) and puts the deadline at the top of the queue | No rejection is forgotten; appeals come with evidence |
+| The same insurer rejects the same thing every month | Learns from repeated rejections and proposes a new insurer rule; it applies only after the owner approves | The clinic stops repeating its mistakes |
+| AI on health data is a risk | A local model only; every finding must quote the note; claim changes always need a person, and raising a claim needs two; full audit trail | Safe to run on patient data, explainable to an auditor |
+| Nobody knows where the money goes | The rejection X-ray: acceptance rate, rejections by reason, insurer and doctor, staff time saved | Decisions based on the clinic's own numbers |
+
+**Measured on a simulated month** (243 visits, insurers with hidden contract terms, stated
+assumptions): claims accepted first time rose from **67.6% to 94.5%**, and money rejected at first pass
+fell from **SAR 19,031 to SAR 2,357.50**. On a real clinic the first step is to measure its own
+rejection rate during a shadow period ([evals](docs/evals.md)).
+
+## Use it in four steps
+| Step | Guide | In short |
+|---|---|---|
+| **1. Install** | [Installation](docs/installation.md) | `make demo` to try it with a synthetic clinic; `make install` on a clinic server; Helm or a cloud VM for groups |
+| **2. Set up** | [Setup](docs/setup.md) | Plain YAML, no code: clinic profile and insurer terms, payer list, code list, HIS connection, users, autonomy |
+| **3. Use daily** | [User guide](docs/user-guide.md) | Staff approve fixes and send from the HIS; doctors answer short queries; the owner reads reports and approves learned rules |
+| **4. See the value** | [Benefits and value](docs/benefits.md) | What owners, billing staff, doctors and billing firms gain, and how to estimate it on the clinic's own numbers |
+
+## At a glance
 <!-- diagram: overview -->
 ```mermaid
 flowchart LR
@@ -54,15 +118,6 @@ flowchart LR
   the owner; a kill switch; a payer allow-list checked before anything else; a hash-chained audit log.
 - **Proof:** a simulated month against simulated insurers with hidden contract terms: first-pass
   acceptance **67.6% as exported vs 94.5% with ClaimMend** (stated assumptions; see [Evals](#evals)).
-
-## The problem
-Clinics lose a large share of insurance income to rejected claims; initial rejection rates of 15–25%
-are reported for Saudi Arabia. Many rejections are avoidable: a vital sign not recorded, a treatment
-plan missing, a follow-up visit billed inside the free window, a prior authorization not referenced.
-Today a small insurance team finds these after the money is refused: they read the rejection code, dig
-through the note, ask the doctor, fix and resubmit by hand, and some rejected claims are never
-resubmitted. ClaimMend moves that work to before the claim is sent, and makes the rest a queue of
-approvals with the evidence attached.
 
 ## How it works: data flow
 <!-- diagram: data-flow -->
@@ -254,7 +309,8 @@ make demo-month    # the simulated month, with and without ClaimMend, printed as
 ```
 
 A clinic install: `make install` (creates `.env` with random secrets, then asks for the clinic profile
-and HIS connection). See [docs/onboarding.md](docs/onboarding.md).
+and HIS connection). Step by step: [installation](docs/installation.md), [setup](docs/setup.md),
+[user guide](docs/user-guide.md) and [onboarding](docs/onboarding.md).
 
 ## Deployment options
 | Option | How | For |
@@ -327,6 +383,10 @@ Triggers, steps and outputs of each, and the clinic's day-to-day workflows: [doc
 ## Documentation
 | Document | What it covers |
 |---|---|
+| [Installation](docs/installation.md) | Requirements, demo, clinic server, Kubernetes, AWS VM, upgrade, backup and restore, troubleshooting |
+| [Setup](docs/setup.md) | `.env`, clinic profile, insurer terms, payer list, code list, HIS connection, users and roles, autonomy |
+| [User guide](docs/user-guide.md) | Who does what, every screen, common tasks, what ClaimMend never does |
+| [Benefits and value](docs/benefits.md) | Value for owners, billing staff, doctors, billing firms and IT, and how to estimate it |
 | [Architecture](docs/architecture.md) | Context, deployment, components, data flow, claim and rejection sequences, guardrails, states, data model, interfaces, configuration, code map |
 | [Technology stack](docs/tech-stack.md) | Every technology and version, its role, why it was chosen, what was not |
 | [Workflows](docs/workflows.md) | The clinic's daily workflows and every GitHub Actions workflow |

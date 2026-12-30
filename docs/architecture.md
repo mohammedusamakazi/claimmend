@@ -4,6 +4,54 @@ ClaimMend is a sidecar to a clinic's HIS (hospital or clinic information system)
 exports, checks and mends claims with people in the loop, and writes corrected drafts back. The HIS
 keeps its certified NPHIES connection; ClaimMend never submits.
 
+## The problem, and how the architecture answers it
+
+> **Problem:** clinics lose income to insurance claims rejected for avoidable reasons (missing
+> documentation, billing slips, insurer-specific terms), and they find out only after the insurer
+> refuses. A small billing team then reworks each claim by hand against a deadline.
+>
+> **Solution:** ClaimMend moves that work to before the claim is sent, turns the rest into a queue of
+> approvals with evidence attached, and learns each insurer's habits, without ever submitting a claim
+> or letting a model change one on its own.
+
+<!-- diagram: before-after -->
+```mermaid
+flowchart LR
+  classDef bad fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef good fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef core fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+
+  subgraph TODAY["Today: problems are found after the money is refused"]
+    direction TB
+    T1["Claim sent as the HIS exported it"]:::bad
+    T2["Insurer rejects it<br/>weeks later, with a reason code"]:::bad
+    T3["Staff decode the reason,<br/>dig through the note, chase the doctor"]:::bad
+    T4["Fix and resubmit by hand,<br/>or miss the deadline and lose it"]:::bad
+    T1 --> T2 --> T3 --> T4
+  end
+
+  subgraph WITH["With ClaimMend: problems are fixed before the claim is sent"]
+    direction TB
+    W1["Claim checked overnight<br/>against the official rejection reasons"]:::core
+    W2["Fix proposed with evidence,<br/>or the doctor asked for what is missing"]:::core
+    W3["Staff approve in seconds,<br/>send from the HIS as today"]:::core
+    W4["Accepted first time;<br/>rejections arrive triaged with a draft fix"]:::good
+    W1 --> W2 --> W3 --> W4
+  end
+```
+<!-- /diagram -->
+
+| Problem | Architectural answer | Where |
+|---|---|---|
+| Rejections are discovered too late | A rule engine runs every claim before sending; each rule predicts an official NPHIES rejection reason | `claimmend/rules/`, `intake.py` |
+| Notes lack what the insurer requires | A note reader finds required elements (code first, local model second), grounded by quote; missing elements become doctor queries | `claimmend/notes/`, `channels.py` |
+| Corrections are typed by hand | Typed fixes applied to the draft and written back to the HIS, idempotently | `fixes.py`, `executor.py`, `adapters/` |
+| Rejections are cryptic and deadlines slip | Triage routes each rejected line by its reason code to a playbook and tracks the resubmission deadline | `triage.py`, `config/playbooks/sa.yaml` |
+| The same insurer keeps rejecting the same thing | Learned insurer rules from repeated rejections, applied only after the owner approves | `triage.py` (learn), `learned_rules` |
+| AI on health data and money is risky | Local model only; grounding; policy engine with approval tiers; two-person approval for raises; hash-chained audit | `ai.py`, `domain/policy.py`, `approvals.py`, `audit.py` |
+| The HIS holds the certified NPHIES connection | Sidecar design: read from and write drafts to the HIS; never submit | `adapters/`, ADR 1 |
+| Nobody sees where the money goes | Reports from the clinic's own responses: first-pass acceptance, reasons, insurers, doctors, time saved | `reports.py` |
+
 **Contents**
 1. [System context](#1-system-context)
 2. [Deployment: what runs where](#2-deployment-what-runs-where)

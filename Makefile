@@ -5,7 +5,7 @@ export
 COMPOSE = docker compose --env-file versions.env --env-file .env -f deploy/compose/compose.yaml
 PY_DIRS = claimmend synth simulator evals tests scripts migrations
 
-.PHONY: help install demo demo-month up down logs lint typecheck test test-db fhir-tools \
+.PHONY: help install demo demo-month up restart backup down logs lint typecheck test test-db fhir-tools \
         fhir-validate synth evals evals-rules web-test e2e helm-lint tf-validate diagrams diagrams-sync
 
 help:            ## List the commands
@@ -22,8 +22,12 @@ demo-month:      ## Play a simulated month with and without ClaimMend and compar
 
 up:              ## Start the clinic stack
 	$(COMPOSE) up -d
+restart:         ## Restart app and worker (after editing config/ or .env)
+	$(COMPOSE) up -d --force-recreate app worker
 down:            ## Stop (data is kept in Docker volumes)
 	$(COMPOSE) down
+backup:          ## Dump the database to backups/claimmend-<date>.sql.gz
+	mkdir -p backups && $(COMPOSE) exec -T postgres pg_dump -U claimmend claimmend | gzip > backups/claimmend-$$(date +%F).sql.gz
 logs:            ## Follow app and worker logs
 	$(COMPOSE) logs -f app worker
 

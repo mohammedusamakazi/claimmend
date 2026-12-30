@@ -7,6 +7,9 @@ x-app-env: &app-env
   CLAIMMEND_DATABASE_URL: postgresql+psycopg://claimmend:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/claimmend
   CLAIMMEND_PROFILE: ${CLAIMMEND_PROFILE:-muk-family}
   CLAIMMEND_DATA_DIR: /srv/data
+  # The clinic's own config folder (profiles, payer list, code lists, playbooks), mounted read-only:
+  # edit a file, then `make restart`. Defaults to this repository's config/.
+  CLAIMMEND_CONFIG_DIR: /srv/clinic-config
   CLAIMMEND_DEMO_MODE: ${CLAIMMEND_DEMO_MODE:-false}
   CLAIMMEND_SESSION_SECRET: ${CLAIMMEND_SESSION_SECRET:?set in .env}
   CLAIMMEND_OWNER_USERNAME: ${CLAIMMEND_OWNER_USERNAME:-owner}
@@ -69,6 +72,7 @@ services:
     volumes:
       - appdata:/srv/data
       - ${CLAIMMEND_HIS_DIR:-hisdata}:/srv/his
+      - ${CLAIMMEND_CONFIG_SOURCE:-../../config}:/srv/clinic-config:ro
     ports: ["${CLAIMMEND_BIND:-127.0.0.1}:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -80,6 +84,7 @@ services:
     volumes:
       - appdata:/srv/data
       - ${CLAIMMEND_HIS_DIR:-hisdata}:/srv/his
+      - ${CLAIMMEND_CONFIG_SOURCE:-../../config}:/srv/clinic-config:ro
     command: ["python", "-m", "claimmend.worker", "--interval", "${CLAIMMEND_WORKER_INTERVAL:-60}"]
     healthcheck:
       # Healthy while the worker has finished a pass in the last 5 minutes.
