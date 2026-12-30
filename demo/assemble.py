@@ -117,10 +117,10 @@ def main() -> None:
         transcript.append(text)
     (out_dir / "transcript.md").write_text("\n".join(transcript).strip() + "\n", encoding="utf-8")
 
-    parts = [
-        f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]" for i, (a, b) in enumerate(segments)
-    ]
-    parts.append("".join(f"[v{i}]" for i in range(len(segments))) + f"concat=n={len(segments)}:v=1:a=0[v]")
+    # One streaming pass: keep frames inside the kept segments and renumber them. (Splitting the
+    # input into a trim per segment makes ffmpeg buffer decoded 1080p frames for every branch.)
+    keep = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in segments)
+    parts = [f"[0:v]fps=30,select='{keep}',setpts=N/30/TB[v]"]
     video = out_dir / "claimmend-demo.mp4"
     subprocess.run(
         [
@@ -130,7 +130,7 @@ def main() -> None:
             "-i", str(out_dir / "captions.srt"),
             "-filter_complex", ";".join(parts),
             "-map", "[v]", "-map", "1:a", "-map", "2:s",
-            "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30",
             "-c:a", "aac", "-b:a", "160k",
             "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
             "-metadata", "title=ClaimMend demo",
