@@ -6,7 +6,7 @@ COMPOSE = docker compose --env-file versions.env --env-file .env -f deploy/compo
 PY_DIRS = claimmend synth simulator evals tests scripts migrations
 
 .PHONY: help install demo demo-month up down logs lint typecheck test test-db fhir-tools \
-        fhir-validate synth evals evals-rules web-test e2e helm-lint tf-validate diagrams
+        fhir-validate synth evals evals-rules web-test e2e helm-lint tf-validate diagrams diagrams-sync
 
 help:            ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -61,3 +61,5 @@ tf-validate:     ## Validate the Terraform module
 diagrams:        ## Render docs/diagrams/*.mmd to SVG
 	for f in docs/diagrams/*.mmd; do npx -y @mermaid-js/mermaid-cli@11.17.1 -i $$f -o $${f%.mmd}.svg \
 	  -c docs/diagrams/mermaid.config.json -p docs/diagrams/puppeteer.config.json -b transparent; done
+diagrams-sync:   ## Copy docs/diagrams/*.mmd into README.md and docs/*.md (between diagram markers)
+	python scripts/sync_diagrams.py

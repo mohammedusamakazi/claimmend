@@ -1,0 +1,82 @@
+erDiagram
+  CLAIM_CASES ||--o{ FINDINGS : "has"
+  CLAIM_CASES ||--o{ PROPOSALS : "has"
+  CLAIM_CASES ||--o{ RESPONSES : "answered by"
+  CLAIM_CASES ||--o{ DRAFTS : "appeal and message drafts"
+  CLAIM_CASES ||--o{ MESSAGES : "doctor queries"
+  CLAIM_CASES ||--o{ CORRECTIONS : "staff corrections"
+  PROPOSALS ||--o{ APPROVALS : "decided by"
+  USERS ||--o{ APPROVALS : "gives"
+  USERS ||--o{ LEARNED_RULES : "decides"
+
+  CLAIM_CASES {
+    int id PK
+    string claim_identifier UK
+    string payer_license
+    string doctor_license
+    date service_date
+    string state
+    json original_bundle
+    json bundle "current draft"
+    text note_text
+    decimal total
+    decimal paid
+    datetime deadline_at
+  }
+  FINDINGS {
+    int id PK
+    int case_id FK
+    string rule_id
+    string reason_code "official NPHIES code"
+    string severity
+    json evidence
+    string status
+  }
+  PROPOSALS {
+    int id PK
+    int case_id FK
+    string action_type
+    json payload "typed action"
+    string outcome "allow approve defer shadow deny"
+    int approvals_needed
+    decimal value_delta
+    string status
+    string idempotency_key UK
+  }
+  APPROVALS {
+    int id PK
+    int proposal_id FK
+    int user_id FK
+    string role
+    string decision
+  }
+  RESPONSES {
+    int id PK
+    int case_id FK
+    string external_id UK
+    string outcome
+    json reason_codes
+    decimal benefit
+  }
+  LEARNED_RULES {
+    int id PK
+    string payer_license
+    string rule_id
+    json definition
+    json evidence_cases
+    string status
+  }
+  AUDIT_LOG {
+    int id PK
+    datetime ts
+    string actor
+    string event
+    json data "masked"
+    string prev_hash
+    string hash UK
+  }
+  USERS {
+    int id PK
+    string username UK
+    string role
+  }

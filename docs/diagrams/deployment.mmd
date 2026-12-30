@@ -1,0 +1,30 @@
+flowchart TB
+  classDef ext fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef svc fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ai fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef vol fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
+
+  BR["Staff browsers<br/>clinic LAN or VPN"]:::ext
+  HIS["Clinic HIS<br/>exports and imports files,<br/>or serves FHIR REST"]:::ext
+
+  subgraph HOST["Clinic server · Docker Compose · one image"]
+    APP["app<br/>FastAPI + review app<br/>:8000 on 127.0.0.1"]:::svc
+    WRK["worker<br/>polls HIS, runs jobs,<br/>re-evaluates deferred proposals"]:::svc
+    PG["postgres 17"]:::svc
+    OL["ollama<br/>qwen3:8b, local only"]:::ai
+    V1[("pgdata")]:::vol
+    V2[("models")]:::vol
+    V3[("his exchange<br/>outbox/ · staging/")]:::vol
+  end
+
+  BR -- "HTTPS via reverse proxy" --> APP
+  APP --> PG
+  WRK --> PG
+  WRK --> OL
+  APP --> OL
+  PG --- V1
+  OL --- V2
+  HIS -- "drafts, notes, responses" --> V3
+  V3 -- "corrected drafts" --> HIS
+  WRK --- V3
+  APP --- V3

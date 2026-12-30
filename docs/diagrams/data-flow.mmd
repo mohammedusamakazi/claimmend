@@ -1,0 +1,54 @@
+flowchart LR
+  classDef src fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef proc fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef ai fill:#0E7C6B,stroke:#0E7C6B,color:#F6F5F1
+  classDef store fill:#FFFFFF,stroke:#0E7C6B,color:#121A2B
+  classDef out fill:#E3F0EC,stroke:#0E7C6B,color:#121A2B
+
+  subgraph IN["From the clinic's HIS"]
+    C1["Claim drafts<br/>FHIR bundles or CSV rows"]:::src
+    C2["Visit notes<br/>text, PDF, scans"]:::src
+    C3["Prior authorizations"]:::src
+    C4["Claim responses<br/>approved · partial · rejected"]:::src
+  end
+
+  P1["1 · Intake<br/>adapter + parser"]:::proc
+  P2["2 · Payer check<br/>allow-list"]:::proc
+  P3["3 · Rules<br/>reason-coded checks"]:::proc
+  P4["4 · Note reading<br/>sections, then model"]:::ai
+  P5["5 · Grounding<br/>quote must match"]:::proc
+  P6["6 · Policy + approvals"]:::proc
+  P7["7 · Executor<br/>apply fix, write back"]:::proc
+  P8["8 · Triage + learning<br/>playbook per reason"]:::proc
+
+  D1[("Claim cases<br/>findings · drafts")]:::store
+  D2[("Proposals<br/>approvals")]:::store
+  D3[("Learned rules<br/>responses")]:::store
+  D4[("Audit chain")]:::store
+
+  O1["Corrected drafts<br/>HIS staging"]:::out
+  O2["Doctor queries<br/>in-app · e-mail · WhatsApp"]:::out
+  O3["Review app<br/>queues · reports"]:::out
+  O4["Skipped: identifiers only"]:::out
+
+  C1 --> P1
+  C2 --> P1
+  C3 --> P1
+  C4 --> P1
+  P1 --> P2
+  P2 -- "not listed" --> O4
+  P2 -- "listed" --> P3 --> D1
+  P3 --> P4 --> P5 --> D1
+  P1 -- "responses" --> P8
+  P8 --> D3
+  D3 -- "approved rules" --> P3
+  D1 --> P6
+  P6 --> D2
+  D2 --> O3
+  P6 -- "allowed or approved" --> P7
+  P7 --> O1
+  P7 --> O2
+  P7 -- "check again" --> P3
+  P6 -.-> D4
+  P7 -.-> D4
+  P2 -.-> D4

@@ -1,0 +1,25 @@
+flowchart LR
+  classDef trig fill:#F6F5F1,stroke:#121A2B,color:#121A2B
+  classDef wf fill:#121A2B,stroke:#121A2B,color:#F6F5F1
+  classDef out fill:#E3F0EC,stroke:#0E7C6B,color:#121A2B
+
+  PR["Push to main<br/>or pull request"]:::trig
+  CI["ci.yml<br/>lint · types · tests · PostgreSQL ·<br/>migrations · model-free gates · web"]:::wf
+  FH["fhir.yml<br/>HL7 validator vs nphies-fs 1.0.0"]:::wf
+  EV["evals.yml<br/>local model through Ollama"]:::wf
+  E2["e2e.yml<br/>Compose demo · seed · month ·<br/>Playwright walkthrough"]:::wf
+  HE["helm.yml<br/>kind cluster smoke test"]:::wf
+  SE["security.yml<br/>gitleaks · Trivy · Terraform"]:::wf
+  DI["diagrams.yml<br/>Mermaid to SVG"]:::wf
+  A1["Gate table in the job summary"]:::out
+  A2["Validation report"]:::out
+  A3["Videos and screenshots"]:::out
+  A4["Rendered SVGs"]:::out
+
+  PR --> CI --> A1
+  PR --> FH --> A2
+  PR --> EV --> A1
+  PR --> E2 --> A3
+  PR --> HE
+  PR --> SE
+  PR --> DI --> A4

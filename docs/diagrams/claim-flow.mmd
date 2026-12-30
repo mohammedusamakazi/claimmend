@@ -8,7 +8,7 @@ sequenceDiagram
 
   H->>C: Claim draft + visit note
   C->>C: Payer on the allow-list? Rules, note reading, grounding
-  C->>D: "Treatment plan missing for encounter E-4471; please complete it in the HIS"
+  C->>D: "Treatment plan missing for encounter E-4471, please complete it in the HIS"
   D->>H: Updates the note
   H->>C: Note changed: check again
   C->>S: Proposed fix with evidence (occupation from the patient record)
