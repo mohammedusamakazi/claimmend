@@ -1,10 +1,10 @@
 """Put the recorded walkthrough, the narration and captions together into one MP4.
 
-    python demo/assemble.py --out demo/out
+    python demo/assemble.py --voice demo/voice --out demo/out
 
 Inputs in --out: capture.mkv (the screen, from ffmpeg), capture-start-ms (when the capture
-started), timeline.json (written by web/demo/demo.spec.ts) and narration.json with its WAVs
-(demo/narrate.py). Waiting time the walkthrough marked as a cut (a model reading notes on a CPU
+started) and timeline.json (written by web/demo/demo.spec.ts); in --voice: narration.json with
+its WAVs (demo/narrate.py). Waiting time the walkthrough marked as a cut (a model reading notes on a CPU
 runner) is removed, and narration and captions are placed on the shortened timeline.
 
 Writes claimmend-demo.mp4 (H.264 and AAC, with English subtitles), captions.vtt, transcript.md
@@ -67,11 +67,13 @@ def stamp(seconds: float) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).with_name("out"))
+    parser.add_argument("--voice", type=Path, default=Path(__file__).with_name("voice"))
     parser.add_argument("--capture-delay", type=float, default=0.25, help="ffmpeg start-up, seconds")
     args = parser.parse_args()
     out_dir: Path = args.out
 
-    narration = json.loads((out_dir / "narration.json").read_text(encoding="utf-8"))
+    voice_dir: Path = args.voice
+    narration = json.loads((voice_dir / "narration.json").read_text(encoding="utf-8"))
     timeline = json.loads((out_dir / "timeline.json").read_text(encoding="utf-8"))
     capture_start = int((out_dir / "capture-start-ms").read_text().strip()) / 1000 + args.capture_delay
     shift = timeline["t0_epoch_ms"] / 1000 - capture_start  # spec time 0, in capture seconds
@@ -91,7 +93,7 @@ def main() -> None:
     track = np.zeros(int((length + 1) * rate), dtype=np.float32)
     cues = []
     for at, row, title in spoken:
-        audio, file_rate = sf.read(out_dir / row["file"], dtype="float32")
+        audio, file_rate = sf.read(voice_dir / row["file"], dtype="float32")
         assert file_rate == rate
         begin = int(to_out(at) * rate)
         track[begin : begin + len(audio)] += audio[: max(0, len(track) - begin)]

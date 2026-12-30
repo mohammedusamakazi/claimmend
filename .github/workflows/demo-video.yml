@@ -1,4 +1,4 @@
-# The narrated demo video: the Compose demo stack (local model), a fresh morning of work recorded
+# The narrated demo video: the Compose demo stack with the clinic model, a fresh morning of work recorded
 # in a real browser on a virtual display, narration spoken by a local voice model, and ffmpeg
 # putting them together. Nothing leaves the runner except the uploaded artifact. See demo/README.md.
 name: demo-video
@@ -40,11 +40,14 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.ollama-models
-          key: ollama-${{ env.OLLAMA_IMAGE }}-${{ env.CI_TEXT_MODEL }}
+          key: ollama-${{ env.OLLAMA_IMAGE }}-${{ env.CLINIC_TEXT_MODEL }}
       - name: Start the demo stack and seed three weeks of clinic work
         run: |
           cp deploy/compose/demo.env .env
-          echo "CLAIMMEND_TEXT_MODEL=$CI_TEXT_MODEL" >> .env
+          # The model a clinic runs (versions.env), not the small CI model: this video shows the
+          # product. On a 4-CPU runner it reads a note in a minute or two; the waits are cut.
+          echo "CLAIMMEND_TEXT_MODEL=$CLINIC_TEXT_MODEL" >> .env
+          echo "CLAIMMEND_LOCAL_SECONDS_PER_NOTE=600" >> .env
           cat > deploy/compose/compose.ci.yaml <<'YAML'
           services:
             ollama:
@@ -61,25 +64,35 @@ jobs:
           # 08:20 is before clinic sessions, when doctor queries go out at once.
           $C stop worker
           $C exec -T app python -m simulator.demo_visit clock 08:20
+      # The spoken narration changes only with its script, so it is rebuilt only then.
+      - name: Restore the spoken narration
+        id: voice
+        uses: actions/cache/restore@v5
+        with:
+          path: demo/voice
+          key: narration-${{ env.KOKORO_MODEL_REVISION }}-${{ hashFiles('demo/narration.yaml', 'demo/narrate.py', 'demo/requirements.txt') }}
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: demo/requirements.txt
-      - name: Install the voice model and recording tools
+      - name: Install the recording tools
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends espeak-ng ffmpeg xvfb
-          pip install -q -r demo/requirements.txt
-      - name: Restore voice model cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.kokoro
-          key: kokoro-${{ env.KOKORO_MODEL_REVISION }}-${{ hashFiles('demo/narration.yaml') }}
+          pip install -q numpy==2.6.0 soundfile==0.14.0
       - name: Speak the narration
+        if: steps.voice.outputs.cache-hit != 'true'
         run: |
+          pip install -q -r demo/requirements.txt
           python demo/fetch_voice.py --revision "$KOKORO_MODEL_REVISION" --dir ~/.kokoro
-          python demo/narrate.py --model-dir ~/.kokoro --out demo/out
+          python demo/narrate.py --model-dir ~/.kokoro --out demo/voice
+      - name: Keep the spoken narration
+        if: steps.voice.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: demo/voice
+          key: ${{ steps.voice.outputs.cache-primary-key }}
       - uses: actions/setup-node@v6
         with:
           node-version: "22.23.5"
@@ -94,9 +107,10 @@ jobs:
         working-directory: web
         env:
           DISPLAY: ":99"
-          DEMO_NARRATION: ${{ github.workspace }}/demo/out/narration.json
+          DEMO_NARRATION: ${{ github.workspace }}/demo/voice/narration.json
           DEMO_TIMELINE: ${{ github.workspace }}/demo/out/timeline.json
         run: |
+          mkdir -p ../demo/out
           Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
           sleep 2
           date +%s%3N > ../demo/out/capture-start-ms
@@ -110,10 +124,10 @@ jobs:
           wait "$capture" || true
           exit "$status"
       - name: Put picture, voice and captions together
-        run: python demo/assemble.py --out demo/out
+        run: python demo/assemble.py --voice demo/voice --out demo/out
       - name: Logs on failure
         if: failure()
-        run: $C logs --no-color > demo/out/stack.log
+        run: mkdir -p demo/out && $C logs --no-color > demo/out/stack.log
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -123,7 +137,7 @@ jobs:
             demo/out/captions.vtt
             demo/out/transcript.md
             demo/out/poster.png
-            demo/out/narration.json
+            demo/voice/narration.json
             demo/out/timeline.json
             demo/out/cases.json
             demo/out/stack.log

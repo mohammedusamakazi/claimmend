@@ -1,8 +1,8 @@
 """Speak demo/narration.yaml with Kokoro, a local open-weights voice model (Apache-2.0).
 
-    python demo/narrate.py --model-dir <Kokoro-82M files> --out demo/out
+    python demo/narrate.py --model-dir <Kokoro-82M files> --out demo/voice
 
-Writes one WAV per sentence and demo/out/narration.json: titles, caption text and the length of
+Writes one WAV per sentence and demo/voice/narration.json: titles, caption text and the length of
 every sentence, which the recorded walkthrough uses to pace itself. Runs on a CPU.
 """
 
@@ -35,7 +35,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--script", type=Path, default=Path(__file__).with_name("narration.yaml"))
     parser.add_argument("--model-dir", type=Path, required=True)
-    parser.add_argument("--out", type=Path, default=Path(__file__).with_name("out"))
+    parser.add_argument("--out", type=Path, default=Path(__file__).with_name("voice"))
     args = parser.parse_args()
 
     from kokoro import KModel, KPipeline  # heavy imports after argument parsing

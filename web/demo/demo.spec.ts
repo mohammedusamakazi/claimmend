@@ -10,7 +10,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 type Sentence = { text: string; seconds: number };
 type Narration = { scenes: Record<string, { title: string; sentences: Sentence[] }> };
 
-const NARRATION: Narration = JSON.parse(readFileSync(process.env.DEMO_NARRATION ?? "../demo/out/narration.json", "utf8"));
+const NARRATION: Narration = JSON.parse(readFileSync(process.env.DEMO_NARRATION ?? "../demo/voice/narration.json", "utf8"));
 const TIMELINE = process.env.DEMO_TIMELINE ?? "../demo/out/timeline.json";
 const DEBUG = TIMELINE.replace(/timeline\.json$/, "cases.json");
 const VISIT = (process.env.DEMO_VISIT ?? "python -m simulator.demo_visit").split(" ");
