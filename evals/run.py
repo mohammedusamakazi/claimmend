@@ -136,10 +136,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=sorted(PROFILES), default="rules")
     args = parser.parse_args(argv)
-    results = {name: SUITES[name]() for name in PROFILES[args.profile]}
-    gates = check_gates(results)
     OUT.mkdir(exist_ok=True)
-    (OUT / f"{args.profile}.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    results: dict[str, Any] = {}
+    for name in PROFILES[args.profile]:
+        print(f"running {name}", flush=True)
+        results[name] = SUITES[name]()
+        # Saved after every suite, so a later failure never loses a long model run.
+        saved = json.dumps(results, indent=1, default=str)
+        (OUT / f"{args.profile}.json").write_text(saved, encoding="utf-8")
+    gates = check_gates(results)
     lines = ["| Gate | Result | Threshold | Pass |", "|---|---|---|---|"]
     for label, value, op, threshold, ok in gates:
         lines.append(f"| {label} | {value:.3g} | {op} {threshold:g} | {'yes' if ok else 'NO'} |")

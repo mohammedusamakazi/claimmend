@@ -64,11 +64,13 @@ class NotesReport:
     dropped_implausible: int = 0
     model_calls: int = 0
     model_failures: int = 0
-    latency_ms: list[int] = field(default_factory=list)
+    failure_reasons: dict[str, int] = field(default_factory=dict)
+    dropped_misplaced: int = 0
+    latency_ms: list[int | None] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
-        latency = sorted(self.latency_ms)
+        latency = sorted(ms for ms in self.latency_ms if ms is not None)
         return {
             "scores": {k: v.as_dict() for k, v in sorted(self.scores.items())},
             **{f"f1_{k}": round(v.f1, 4) for k, v in self.scores.items()},
@@ -77,10 +79,20 @@ class NotesReport:
             "dropped_implausible": self.dropped_implausible,
             "model_calls": self.model_calls,
             "model_failures": self.model_failures,
+            "failure_reasons": self.failure_reasons,
+            "dropped_misplaced": self.dropped_misplaced,
             "latency_ms_p50": latency[len(latency) // 2] if latency else None,
             "latency_ms_p95": latency[int(len(latency) * 0.95)] if latency else None,
             "errors": self.errors[:25],
         }
+
+
+def _reason(error: str) -> str:
+    """Group model errors: 'local model call failed: timed out' -> 'timed out'."""
+    for known in ("cut off", "invalid JSON", "not an object", "timed out", "timeout", "connect"):
+        if known.lower() in error.lower():
+            return known
+    return error[:60] or "unknown"
 
 
 def _matches(element: str, quote: str, value: Decimal | None, visit: Visit) -> bool:
@@ -113,6 +125,7 @@ def evaluate_notes(
             report.model_failures += reading.model_failed
             report.dropped_ungrounded += reading.ungrounded
             report.dropped_implausible += reading.implausible
+            report.dropped_misplaced += reading.misplaced
             score = report.scores[f"{style}_{visit.language}"]
             for element in ELEMENTS:
                 found = reading.found.get(element)
@@ -140,6 +153,11 @@ def evaluate_notes(
                     )
     if router is not None:
         report.latency_ms = [c.latency_ms for c in router.calls]
+        reasons: dict[str, int] = defaultdict(int)
+        for call in router.calls:
+            if call.ok is False:
+                reasons[_reason(call.error or "")] += 1
+        report.failure_reasons = dict(reasons)
     return report
 
 

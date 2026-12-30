@@ -84,6 +84,8 @@ class OllamaProvider:
         except httpx.HTTPError as exc:
             raise ModelError(f"local model call failed: {exc}") from exc
         payload = response.json()
+        if payload.get("done_reason") == "length":
+            raise ModelError("model answer cut off at the token limit")
         return ModelResult(
             data=parse_json(payload["message"]["content"]),
             model=model,
@@ -108,12 +110,15 @@ class ModelRouter:
             json.dumps([request.system, request.prompt, request.schema], sort_keys=True).encode()
         ).hexdigest()
         call = ModelCall(purpose=request.purpose, model=self.model, prompt_sha256=digest, created_at=self.now)
+        started = time.monotonic()
         try:
             result = self.provider.generate_json(request, self.model)
         except ModelError as exc:
             call.ok, call.error = False, str(exc)[:500]
+            call.latency_ms = int((time.monotonic() - started) * 1000)  # time spent before failing
             self._record(call)
             raise
+        call.ok = True  # set here too: the column default applies only when the call is stored
         call.input_tokens, call.output_tokens = result.input_tokens, result.output_tokens
         call.latency_ms = result.latency_ms
         self._record(call)

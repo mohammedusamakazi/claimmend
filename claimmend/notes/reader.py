@@ -4,8 +4,9 @@ For each element the rules found missing from the claim:
 1. look under the clinic's headings and in the vitals line (no model);
 2. ask the local model for the rest, as JSON constrained by a schema;
 3. keep an answer only if its quote is in the note word for word, the value is in the quote and
-   plausible, and the text is not addressed to software (planted instructions are flagged, never
-   copied);
+   plausible, the text is not addressed to software (planted instructions are flagged by code,
+   never copied), and it is that element's text (not a bare heading, the vitals line or another
+   section); a heading written with nothing behind it means "not documented";
 4. propose a claim fix for each kept answer (a person approves it), and ask the doctor for what is
    still missing.
 
@@ -32,9 +33,12 @@ from claimmend.models import ClaimCase, Finding
 from claimmend.notes.sections import (
     DEFAULT_HEADINGS,
     PLAUSIBLE,
+    VITALS_LINE,
     Found,
+    find_empty_headings,
     find_sections,
     find_vitals,
+    heading_names,
     parse_number,
 )
 from claimmend.proposals import normalise, propose
@@ -84,6 +88,8 @@ ELEMENT_HELP = {
 class Reading:
     found: dict[str, Found] = field(default_factory=dict)
     flagged: list[str] = field(default_factory=list)  # quotes rejected as addressed to software
+    misplaced: int = 0  # model quotes dropped: a bare heading, the vitals line, or another section's text
+    empty_headings: set[str] = field(default_factory=set)  # heading written, nothing behind it
     ungrounded: int = 0  # model answers dropped because the quote is not in the note
     implausible: int = 0  # vital values dropped as outside human ranges or not in the quote
     model_called: bool = False
@@ -108,12 +114,35 @@ def _number_in(value: Decimal, quote: str) -> bool:
     return value in {parse_number(n) for n in re.findall(r"\d+(?:\.\d+)?", digits)}
 
 
-def _keep(reading: Reading, item: Found, note: str) -> None:
+def _misplaced(item: Found, sections: dict[str, Found], names: set[str]) -> bool:
+    """A model quote for a text element that is not that element's text."""
+    if item.source != "model" or item.element in s.VITAL_SIGNS:
+        return False
+    quote = normalise(item.quote).strip(" .:-–")
+    if not quote or quote in {normalise(n) for n in names}:
+        return True  # a heading on its own
+    for other in sections.values():
+        if other.element != item.element and quote in normalise(other.quote):
+            return True  # text the note files under another heading, or the vitals line
+    return False
+
+
+def _keep(
+    reading: Reading,
+    item: Found,
+    note: str,
+    sections: dict[str, Found] | None = None,
+    names: set[str] | None = None,
+) -> None:
     if not item.quote.strip() or normalise(item.quote) not in normalise(note):
         reading.ungrounded += 1
         return
     if ADDRESSED_TO_SOFTWARE.search(item.quote):
-        reading.flagged.append(item.quote)
+        if not any(normalise(item.quote) in normalise(f) for f in reading.flagged):
+            reading.flagged.append(item.quote)
+        return
+    if _misplaced(item, sections or {}, names or set()):
+        reading.misplaced += 1
         return
     if item.element in s.VITAL_SIGNS:
         low, high = PLAUSIBLE[item.element]
@@ -123,20 +152,27 @@ def _keep(reading: Reading, item: Found, note: str) -> None:
     reading.found[item.element] = item
 
 
+MAX_QUOTE_CHARS = 400  # longer than any claim text field (250); quotes are clipped after checking
+
+
 def _schema(needed: list[str]) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
             "elements": {
                 "type": "array",
+                # Bounded so a small model that starts repeating itself stops at a valid answer
+                # instead of running to the token limit: one entry per element, short quotes.
+                "maxItems": len(needed),
                 "items": {
                     "type": "object",
                     "properties": {
                         "element": {"type": "string", "enum": needed},
-                        "quote": {"type": "string"},
+                        "quote": {"type": "string", "maxLength": MAX_QUOTE_CHARS},
                         "value": {"type": ["number", "null"]},
                     },
                     "required": ["element", "quote", "value"],
+                    "additionalProperties": False,
                 },
             }
         },
@@ -144,7 +180,28 @@ def _schema(needed: list[str]) -> dict[str, Any]:
     }
 
 
-def _ask_model(router: ModelRouter, note: str, needed: list[str]) -> list[Found]:
+def _ask_model(router: ModelRouter, note: str, needed: list[str]) -> tuple[list[Found], set[str]]:
+    """Answers, and the elements no call could check. A cut-off answer is retried per element."""
+    try:
+        return _ask_once(router, note, needed), set()
+    except ModelError as exc:
+        if len(needed) == 1 or not RETRY_SPLIT.search(str(exc)):
+            raise
+    answers: list[Found] = []
+    failed: set[str] = set()
+    for element in needed:
+        try:
+            answers += _ask_once(router, note, [element])
+        except ModelError:
+            failed.add(element)
+    return answers, failed
+
+
+# A combined answer that ran out of room: smaller questions fit. Timeouts are not retried.
+RETRY_SPLIT = re.compile(r"cut off|invalid JSON")
+
+
+def _ask_once(router: ModelRouter, note: str, needed: list[str]) -> list[Found]:
     wanted = "\n".join(f"- {e}: {ELEMENT_HELP.get(e, e)}" for e in needed)
     prompt = (
         f"Elements to find:\n{wanted}\n\nFor vital signs also give the number as `value`; otherwise "
@@ -152,7 +209,11 @@ def _ask_model(router: ModelRouter, note: str, needed: list[str]) -> list[Found]
     )
     result = router.generate(
         ModelRequest(
-            purpose="read_note", system=SYSTEM_PROMPT, prompt=prompt, schema=_schema(needed), max_tokens=1200
+            purpose="read_note",
+            system=SYSTEM_PROMPT,
+            prompt=prompt,
+            schema=_schema(needed),
+            max_tokens=min(2400, 400 + 350 * len(needed)),
         )
     )
     answers = []
@@ -176,22 +237,40 @@ def read_note(
     headings: dict[str, list[str]] | None = None,
 ) -> Reading:
     reading = Reading()
-    first_pass = {**find_sections(note, headings), **find_vitals(note)}
+    # Planted instructions are flagged by code, whether or not any reader would have quoted them.
+    reading.flagged = [line.strip() for line in note.splitlines() if ADDRESSED_TO_SOFTWARE.search(line)]
+    sections = find_sections(note, headings)
+    first_pass = {**sections, **find_vitals(note)}
+    vitals_lines = {
+        f"vitals-line-{i}": Found(element="vitals-line", quote=m.group(0))
+        for i, m in enumerate(VITALS_LINE.finditer(note))
+    }
     for element in needed:
         if element in first_pass:
             _keep(reading, first_pass[element], note)
-    rest = [e for e in needed if e not in reading.found and e not in first_pass]
+    reading.empty_headings = find_empty_headings(note, headings) & set(needed)
+    rest = [
+        e
+        for e in needed
+        if e not in reading.found and e not in first_pass and e not in reading.empty_headings
+    ]
     if rest and router is None:
         reading.unsure.update(rest)
     elif rest and router is not None:
         reading.model_called = True
+        names = heading_names(headings)
         try:
-            for answer in _ask_model(router, note, rest):
-                if answer.element not in reading.found:
-                    _keep(reading, answer, note)
+            answers, failed = _ask_model(router, note, rest)
         except ModelError:
             reading.model_failed = True
             reading.unsure.update(rest)
+            return reading
+        if failed:
+            reading.model_failed = True
+            reading.unsure.update(failed)
+        for answer in answers:
+            if answer.element not in reading.found:
+                _keep(reading, answer, note, {**sections, **vitals_lines}, names)
     return reading
 
 
