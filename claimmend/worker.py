@@ -47,11 +47,17 @@ def run_once(
             claimed = jobs.claim(session, svc.now, limit=1)
             if not claimed:
                 break
-            job_id = claimed[0].id
+            job_id, attempt = claimed[0].id, claimed[0].attempts
         with scope() as session:
             svc = services(session)
-            job = session.get(Job, job_id)
-            assert job is not None
+            job = jobs.start(session, job_id, attempt)
+            if job is None:
+                continue
+            if jobs.attempts_used_up(job):
+                log.error("job_abandoned", job=job.id, kind=job.kind, attempts=attempt - 1)
+                jobs.fail(job, "the worker stopped during every attempt", svc.now)
+                _escalate_failed(svc, job)
+                continue
             try:
                 with session.begin_nested():
                     run_job(svc, job.kind, job.payload)

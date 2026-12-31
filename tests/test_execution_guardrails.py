@@ -4,7 +4,7 @@ audit chain and per-item intake commits (findings from the project review)."""
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from claimmend import audit, jobs, runtime
 from claimmend.domain.actions import CLAIM_CHANGES, MAX_AUTONOMY, TIERS, Autonomy, SendDoctorQuery, Tier
@@ -151,12 +151,12 @@ def test_a_job_whose_worker_died_is_taken_again(svc) -> None:
         run_at=NOW - timedelta(hours=1),
         status="running",
         attempts=1,
-        locked_until=NOW - timedelta(minutes=1),
+        locked_until=datetime.now(UTC) - timedelta(minutes=1),
     )
     svc.session.add(job)
     svc.session.flush()
     assert [j.id for j in jobs.claim(svc.session, NOW)] == [job.id]
-    assert job.attempts == 2 and job.locked_until == NOW + jobs.LEASE
+    assert job.attempts == 2 and job.locked_until > datetime.now(UTC)
 
 
 def test_a_running_job_inside_its_lease_is_left_alone(svc) -> None:
@@ -166,7 +166,7 @@ def test_a_running_job_inside_its_lease_is_left_alone(svc) -> None:
             payload={},
             run_at=NOW,
             status="running",
-            locked_until=NOW + timedelta(minutes=5),
+            locked_until=datetime.now(UTC) + timedelta(minutes=5),
         )
     )
     svc.session.flush()

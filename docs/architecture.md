@@ -496,7 +496,8 @@ erDiagram
 
 Also: `settings` (kill switch, autonomy, demo clock), `doctors`, `prior_auths`, `model_calls` (model,
 prompt hash, compute time), `jobs` (queued work with a dedupe key and a lease: a job whose worker
-stopped is taken again after 30 minutes). Schema changes go through Alembic
+stopped is taken again after 5 minutes; one that stops the worker on all 5 attempts is escalated).
+Schema changes go through Alembic
 (`migrations/`); CI runs upgrade, downgrade and upgrade again on PostgreSQL.
 
 ## 10. Interfaces
